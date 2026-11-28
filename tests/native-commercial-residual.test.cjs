@@ -248,7 +248,7 @@ test('customer portal rejects ambiguous or foreign selectors and fails closed on
  for(const q of ['legal_entity_id=a&legal_entity_id=b&wallet_id=w','legal_entity_id=a&wallet_id=w&wallet_id=x','customer_id=foreign','wallet_id=w']){const f=portal();assert.equal((await f.get(q)).status,422);assert.equal(f.queries.length,0);}
  const denied=portal({allowed:false});assert.equal((await denied.get('legal_entity_id=a&wallet_id=w')).status,403);assert.equal(denied.queries.length,1);
  for(const q of ['', 'legal_entity_id=a&wallet_id=w'])assert.equal((await portal({readOK:false}).get(q)).status,503);
- const ok=portal();assert.equal((await ok.get('legal_entity_id=a&wallet_id=w')).status,200);assert.match(ok.queries.find(x=>x.sql.includes('rticore_flexguard_credit_lots')).sql,/e\\.legal_entity_id=l\\.legal_entity_id AND e\\.wallet_id=l\\.wallet_id AND e\\.lot_id=l\\.id/);
+ const ok=portal();assert.equal((await ok.get('legal_entity_id=a&wallet_id=w')).status,200);assert.match(ok.queries.find(x=>x.sql.includes('rticore_flexguard_credit_lots')).sql,/e\.legal_entity_id=l\.legal_entity_id AND e\.wallet_id=l\.wallet_id AND e\.lot_id=l\.id/);
  for(const opts of [{writeOK:false},{changes:0},{changes:2},{returnedId:'wrong-id'}])assert.equal((await portal(opts).post()).status,503);
  const acceptedPortal=portal(),accepted=await acceptedPortal.post();assert.match(acceptedPortal.queries.find(x=>x.sql.startsWith('INSERT')).sql,/RETURNING id$/);assert.equal(accepted.status,201);assert.equal(accepted.body.automatic_posting,false);assert.equal(accepted.body.internal_review_required,true);
 });
