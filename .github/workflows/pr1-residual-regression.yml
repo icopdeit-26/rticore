@@ -18,7 +18,23 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - run: node scripts/verify-pr1-residual-inventory.mjs
+      - name: Checkout immutable PR1 source for blob verification
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: d9219ab257843cb21f2714b6937a8b1263a7fbae
+          path: .pr1-source
+          persist-credentials: false
+      - name: Verify original source and exact candidate inventory
+        run: |
+          mkdir -p artifacts/pr1-residual
+          node scripts/verify-pr1-residual-inventory.mjs --source-tree .pr1-source > artifacts/pr1-residual/inventory.json
+      - name: Publish unsigned review inventory (not independent acceptance)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pr1-exact-source-candidate-inventory
+          path: artifacts/pr1-residual/inventory.json
+          retention-days: 14
+          if-no-files-found: error
   regression:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
