@@ -100,11 +100,18 @@ test('PR1 closure requires exact reviewed dispositions and independent evidence 
  const inventoryBytes=Buffer.from(JSON.stringify({source,files}));
  const entry=(path,bytes)=>({ref:{path,sha256:createHash('sha256').update(bytes).digest('hex')},bytes});
  const trace=entry('review-trace.json',Buffer.from(JSON.stringify({schema:'rticore-pr1-file-review-v1',release_sha:sha,path:'src/native.ts',source_sha:old,current_sha:current,reviewer_subject:'reviewer',disposition:'reconciled',findings:'synthetic fixture',verification:'synthetic fixture test'})));
- const trace2=entry('legacy-trace.json',Buffer.from(JSON.stringify({schema:'rticore-pr1-file-review-v1',release_sha:sha,path:'src/legacy.ts',source_sha:old,current_sha:null,reviewer_subject:'reviewer',disposition:'native_equivalent',findings:'synthetic fixture',verification:'synthetic fixture test'})));
+ const targetCandidates=[{path:'src/native.ts',sha:current}];
+ const trace2=entry('legacy-trace.json',Buffer.from(JSON.stringify({schema:'rticore-pr1-file-review-v1',release_sha:sha,path:'src/legacy.ts',source_sha:old,current_sha:null,reviewer_subject:'reviewer',disposition:'native_equivalent',target_candidates:targetCandidates,findings:'synthetic fixture',verification:'synthetic fixture test'})));
  const row={path:'src/native.ts',source_sha:old,current_sha:current,disposition:'reconciled',rationale:'synthetic fixture',reviewer_subject:'reviewer',evidence:[trace.ref]};
- const record={schema:'rticore-pr1-residual-disposition-v1',release_sha:sha,source_sha:source,inventory_sha256:createHash('sha256').update(inventoryBytes).digest('hex'),files:[row,{...row,path:'src/legacy.ts',current_sha:null,disposition:'native_equivalent',evidence:[trace2.ref]}]};
+ const record={schema:'rticore-pr1-residual-disposition-v1',release_sha:sha,source_sha:source,inventory_sha256:createHash('sha256').update(inventoryBytes).digest('hex'),files:[row,{...row,path:'src/legacy.ts',current_sha:null,disposition:'native_equivalent',target_candidates:targetCandidates,evidence:[trace2.ref]}]};
  const run=(v=record,overrides={})=>assertResidualDisposition({inventoryBytes,currentSha:p=>p==='src/native.ts'?current:null,sha,signoffs:[{subject:'reviewer',decision:'APPROVED',release_sha:sha}],verified:[trace,trace2,entry('disposition.json',Buffer.from(JSON.stringify(v)))],...overrides});
  assert.deepEqual(run(),{reviewed:2});
+ assert.throws(()=>run({...record,files:[row,{...record.files[1],target_candidates:[]}]}),/PR1_NATIVE_TARGET_REQUIRED/);
+ assert.throws(()=>run({...record,files:[row,{...record.files[1],target_candidates:[{path:'src/missing.ts',sha:current}]}]}),/PR1_NATIVE_TARGET_MISMATCH/);
+ assert.throws(()=>run({...record,files:[row,{...record.files[1],target_candidates:[{path:'src/native.ts',sha:old}]}]}),/PR1_NATIVE_TARGET_MISMATCH/);
+ assert.throws(()=>run({...record,files:[row,{...record.files[1],target_candidates:[{path:'src/../native.ts',sha:current}]}]}),/PR1_NATIVE_TARGET_MISMATCH/);
+ assert.throws(()=>run({...record,files:[row,{...record.files[1],target_candidates:[...targetCandidates,...targetCandidates]}]}),/PR1_NATIVE_TARGET_REQUIRED/);
+
  assert.throws(()=>run(record,{verified:[trace]}),/PR1_RESIDUAL_DISPOSITION_REQUIRED/);
  assert.throws(()=>run({...record,release_sha:old}),/PR1_RESIDUAL_DISPOSITION_STALE/);
  assert.throws(()=>run({...record,files:[row]}),/PR1_RESIDUAL_DISPOSITION_INCOMPLETE/);
