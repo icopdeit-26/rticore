@@ -33,8 +33,15 @@ export function assertResidualDisposition({inventoryBytes,currentSha,sha,verifie
   const row=record.files.find(x=>x.path===f.path);
   fail(row&&row.source_sha===f.source&&row.current_sha===f.current&&['reconciled','native_equivalent','intentionally_retired'].includes(row.disposition)&&!(row.disposition==='reconciled'&&f.current===null)&&nonempty(row.rationale)&&nonempty(row.reviewer_subject)&&signoffs.some(s=>s.subject===row.reviewer_subject&&s.decision==='APPROVED'&&s.release_sha===sha),'PR1_RESIDUAL_REVIEW_INVALID_'+f.path);
   fail(Array.isArray(row.evidence)&&row.evidence.length>0&&row.evidence.every(ref=>verified.some(v=>v.ref.path!==item.ref.path&&v.ref.sha256!==item.ref.sha256&&v.ref.path===ref.path&&v.ref.sha256===ref.sha256&&v.bytes.length>0)),'PR1_RESIDUAL_TRACE_REQUIRED_'+f.path);
+  // A native replacement must bind its reviewed target paths to actual candidate blobs.
+  if(row.disposition==='native_equivalent'){
+   fail(Array.isArray(row.target_candidates)&&row.target_candidates.length>0&&new Set(row.target_candidates.map(t=>t?.path)).size===row.target_candidates.length,'PR1_NATIVE_TARGET_REQUIRED_'+f.path);
+   for(const t of row.target_candidates){
+    fail(t&&nonempty(t.path)&&!isAbsolute(t.path)&&!t.path.includes('\\')&&!t.path.split('/').some(p=>!p||p==='.'||p==='..')&&sha40(t.sha)&&currentSha(t.path)===t.sha,'PR1_NATIVE_TARGET_MISMATCH_'+f.path);
+   }
+  }
   // Generic artifacts do not establish file-level review.
-  fail(row.evidence.some(ref=>verified.some(v=>{if(v.ref.path!==ref.path||v.ref.sha256!==ref.sha256)return false;let t;try{t=JSON.parse(v.bytes.toString('utf8'));}catch{return false;}return t?.schema==='rticore-pr1-file-review-v1'&&t.release_sha===sha&&t.source_sha===f.source&&t.current_sha===f.current&&t.path===f.path&&t.reviewer_subject===row.reviewer_subject&&t.disposition===row.disposition&&nonempty(t.findings)&&nonempty(t.verification);})),'PR1_RESIDUAL_FILE_TRACE_REQUIRED_'+f.path);
+  fail(row.evidence.some(ref=>verified.some(v=>{if(v.ref.path!==ref.path||v.ref.sha256!==ref.sha256)return false;let t;try{t=JSON.parse(v.bytes.toString('utf8'));}catch{return false;}return t?.schema==='rticore-pr1-file-review-v1'&&t.release_sha===sha&&t.source_sha===f.source&&t.current_sha===f.current&&t.path===f.path&&t.reviewer_subject===row.reviewer_subject&&t.disposition===row.disposition&&nonempty(t.findings)&&nonempty(t.verification)&&(row.disposition!=='native_equivalent'||(Array.isArray(t.target_candidates)&&t.target_candidates.length===row.target_candidates.length&&row.target_candidates.every(candidate=>t.target_candidates.some(target=>target?.path===candidate.path&&target?.sha===candidate.sha))));})),'PR1_RESIDUAL_FILE_TRACE_REQUIRED_'+f.path);
  }
  return {reviewed:unresolved.length};
 }
