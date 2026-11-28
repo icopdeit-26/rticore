@@ -43,8 +43,8 @@ export async function POST(req:Request){
  await scope(db,email,v.legal_entity_id,v.wallet_id);
  const id=crypto.randomUUID();
  // INSERT is scoped again by a database trigger; no ledger or service status mutation.
- const written=await db.prepare('INSERT INTO rticore_native_fg_portal_submission(id,tenant_id,legal_entity_id,wallet_id,email,kind,request_id,request_version,notes,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(id,TENANT,v.legal_entity_id,v.wallet_id,email,v.kind,service?null:String(v.request_id),service?null:Number(v.request_version),v.notes.trim(),v.idempotency_key).run();
- erpAssert(written.success&&written.meta?.changes===1,'Penerimaan portal belum tercatat',503);
+ const written=await db.prepare('INSERT INTO rticore_native_fg_portal_submission(id,tenant_id,legal_entity_id,wallet_id,email,kind,request_id,request_version,notes,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(id,TENANT,v.legal_entity_id,v.wallet_id,email,v.kind,service?null:String(v.request_id),service?null:Number(v.request_version),v.notes.trim(),v.idempotency_key).all<{id:string}>();
+ erpAssert(written.success&&written.results.length===1&&written.results[0].id===id,'Penerimaan portal belum tercatat',503);
  return erpReply({success:true,id,automatic_posting:false,internal_review_required:true},201);
  }catch(e){return erpError(e);}
 }

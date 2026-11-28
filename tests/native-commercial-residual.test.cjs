@@ -233,8 +233,8 @@ test('CAMS acknowledgement refuses ambiguous selectors and failed financial line
 test('customer portal rejects ambiguous or foreign selectors and fails closed on unavailable reads or unpersisted submission',async()=>{
  const source=fs.readFileSync('src/app/api/portal/flexguard/route.ts','utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- function portal({allowed=true,readOK=true,writeOK=true,changes=1}={}){
-  const exp={},queries=[];const db={prepare:sql=>({bind:(...args)=>{queries.push({sql,args});return {first:async()=>({allowed}),all:async()=>({success:readOK,results:[]}),run:async()=>({success:writeOK,meta:{changes}})};}})};
+ function portal({allowed=true,readOK=true,writeOK=true,changes=1,returnedId='submission-fixture'}={}){
+  const exp={},queries=[];const db={prepare:sql=>({bind:(...args)=>{queries.push({sql,args});return {first:async()=>({allowed}),all:async()=>sql.startsWith('INSERT')?{success:writeOK,results:Array.from({length:changes},()=>({id:returnedId}))}:{success:readOK,results:[]}};}})};
   vm.runInNewContext(compiled,{exports:exp,URL,crypto:{randomUUID:()=> 'submission-fixture'},process:{env:{RTICORE_PUBLIC_ORIGIN:'https://example.invalid'}},require:n=>{
    if(n==='@/lib/runtime-env')return {getRuntimeEnv:async()=>({RTICORE_DB:db})};
    if(n==='@/lib/erp-core')return {erpAssert:(ok,m,status=422)=>{if(!ok)throw Object.assign(Error(m),{status});},erpId:x=>typeof x==='string'&&x.length>0,erpText:(x,min,max)=>typeof x==='string'&&x.trim().length>=min&&x.length<=max,erpReply:(body,status=200)=>({body,status}),erpError:e=>({status:e.status||503})};
@@ -249,6 +249,6 @@ test('customer portal rejects ambiguous or foreign selectors and fails closed on
  const denied=portal({allowed:false});assert.equal((await denied.get('legal_entity_id=a&wallet_id=w')).status,403);assert.equal(denied.queries.length,1);
  for(const q of ['', 'legal_entity_id=a&wallet_id=w'])assert.equal((await portal({readOK:false}).get(q)).status,503);
  const ok=portal();assert.equal((await ok.get('legal_entity_id=a&wallet_id=w')).status,200);assert.match(ok.queries.find(x=>x.sql.includes('rticore_flexguard_credit_lots')).sql,/e\\.legal_entity_id=l\\.legal_entity_id AND e\\.wallet_id=l\\.wallet_id AND e\\.lot_id=l\\.id/);
- for(const opts of [{writeOK:false},{changes:0},{changes:2}])assert.equal((await portal(opts).post()).status,503);
- const accepted=await portal().post();assert.equal(accepted.status,201);assert.equal(accepted.body.automatic_posting,false);assert.equal(accepted.body.internal_review_required,true);
+ for(const opts of [{writeOK:false},{changes:0},{changes:2},{returnedId:'wrong-id'}])assert.equal((await portal(opts).post()).status,503);
+ const acceptedPortal=portal(),accepted=await acceptedPortal.post();assert.match(acceptedPortal.queries.find(x=>x.sql.startsWith('INSERT')).sql,/RETURNING id$/);assert.equal(accepted.status,201);assert.equal(accepted.body.automatic_posting,false);assert.equal(accepted.body.internal_review_required,true);
 });
