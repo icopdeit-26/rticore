@@ -33,4 +33,5 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run test:native-iam && npm run test:native-entry-regression && npm run test:security-native
       - run: npm run test:pricing && npm run test:finance-520 && npm run gate:erp
+      - run: npm run test:native-sales-cron
       - run: npm run test:foundation-inventory && npm run test:pg-triggers && npm run test:branding

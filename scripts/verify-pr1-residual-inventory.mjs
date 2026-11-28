@@ -19,6 +19,17 @@ const retired=['migrations/0053_enterprise_service_catalog_pricing.sql','migrati
 for(const path of retired)assert.ok(!tracked.has(path),'Legacy migration must not be restored: '+path);
 // Known native counterparts are traceability links, not semantic closure.
 const counterparts={
+ '.github/workflows/hostinger-candidate-ci.yml':[".github/workflows/hostinger-node22-build.yml",".github/workflows/business-hosting-release-contract-ci.yml",".github/workflows/native-schema-inventory-ci.yml"],
+ 'deployment/hostinger/rticore-worker.service':["deployment/hostinger/BUSINESS-HOSTING.md","scripts/native-operations-worker.mjs","scripts/run-native-sales-cron.mjs","scripts/business-iam-cleanup.mjs"],
+ 'deployment/hostinger/rticore.service':["deployment/hostinger/BUSINESS-HOSTING.md","scripts/start-hostinger.mjs"],
+ 'scripts/hostinger-worker.mjs':["scripts/native-operations-worker.mjs","scripts/run-native-sales-cron.mjs"],
+ 'src/lib/flexguard-enterprise.ts':["src/app/api/erp/flexguard-enterprise/route.ts","deployment/hostinger/migrations/0057_flexguard_native_enterprise.sql","deployment/hostinger/migrations/0066_flexguard_psa_bridge.sql"],
+ 'tests/enterprise-pricing-catalog.test.cjs':["tests/enterprise-pricing-core.test.cjs","tests/native-commercial-residual.test.cjs"],
+ 'tests/enterprise-v4-batch19-20.test.cjs':["tests/native-commercial-residual.test.cjs","tests/native-operations-center.test.mjs","tests/native-cti-grc-acceptance.sql"],
+ 'tests/flexguard-enterprise-uat.test.cjs':["tests/flexguard-product-terms-acceptance.sql","tests/native-commercial-residual.test.cjs"],
+ 'tests/hostinger-postgres-server.test.cjs':["tests/rticore-postgres-atomic-live.test.cjs","tests/postgres-canonical-triggers-live.test.cjs","tests/finance-entity-constraints-live.test.cjs","tests/native-operations-queue-acceptance.sql","tests/native-sales-cron.test.mjs"],
+ 'tests/hostinger-production-safety.test.cjs':["tests/native-hostinger-boundary.test.mjs","tests/hostinger-config.test.mjs","tests/wave07-finance-access.test.mjs"],
+ 'tests/rticore-enterprise-uat-v4.test.cjs':["tests/rticore-erp-uat-catalog.test.cjs","tests/rti-finance-uat-520.test.cjs","scripts/native-uat-review-register.mjs"],
  'src/app/api/erp/cyber-delivery/route.ts':['src/app/api/erp/cyber-operations/route.ts','src/app/api/erp/technical-registers/route.ts'],
  'src/app/api/erp/cyber-grc-cti/route.ts':['src/app/api/erp/cyber-operations/route.ts','src/app/api/erp/technical-registers/route.ts'],
  'src/app/erp/cyber-delivery/page.tsx':['src/app/erp/cyber-operations/page.tsx','src/app/erp/technical-registers/page.tsx'],
