@@ -4,6 +4,7 @@ import React,{useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
 import {Activity,ArrowUpRight,BarChart3,CalendarDays,Download,RefreshCcw,Target,TrendingUp} from 'lucide-react';
 import {FinanceWorkspaceGuide} from '@/components/sales/FinanceWorkspaceGuide';
+import {canOpenRoute} from '@/lib/enterprise-navigation';
 
 type Owner={owner:string;target_idr:number|null;target_version:number;target_rationale:string;booked_idr:number;attainment_pct:number|null;pipeline_idr:number;weighted_idr:number;revenue_idr:number;won:number;lost:number;win_rate_pct:number|null;completed_tasks:number;calls:number;meetings:number;visits:number;follow_ups:number};
 type Series={label:string;count:number;pipeline:number;weighted:number};
@@ -73,7 +74,7 @@ export default function ExecutiveSalesPage(){
     <div className="flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900"><Activity className="h-3.5 w-3.5" aria-hidden="true"/>Data transaksi · {data?.role||'—'}</div>
    </div>
    <nav aria-label="Analisis terkait" className="relative mt-4 flex flex-wrap gap-2 pt-2">
-    {[['/sales/forecast','Forecast Detail'],['/sales/pipeline','Opportunity'],['/sales/revenue','Revenue Register'],['/sales/activities','Sales Activities']].map(([url,label])=>
+    {[['/sales/forecast','Forecast Detail'],['/sales/pipeline','Opportunity'],['/sales/revenue','Revenue Register'],['/sales/activities','Sales Activities']].filter(([url])=>canOpenRoute(data?.role,url)).map(([url,label])=>
      <Link key={url} href={url} className="flex min-h-9 items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-300">{label} <ArrowUpRight className="h-3.5 w-3.5 text-amber-800" aria-hidden="true"/></Link>)}
    </nav>
   </header>
@@ -99,7 +100,7 @@ export default function ExecutiveSalesPage(){
     </div>
     {t.attainment_pct!==null&&<div className="mt-3 rounded-xl border bg-white p-4"><div className="mb-2 flex justify-between text-xs font-semibold"><span>Progress target bulan ini</span><span>{pct(t.attainment_pct)}</span></div><div className="h-3 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-600" style={{width:Math.min(100,Math.max(0,t.attainment_pct))+'%'}}/></div></div>}
    </section>
-   <section aria-label="Akses cepat" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="mb-3 font-semibold">Akses Cepat</h2><div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{[['/sales/pipeline','Opportunity'],['/sales/revenue','Revenue Register'],['/sales/activities','Sales Activities'],['/sales/forecast','Lihat Forecast']].map(([href,label])=><Link key={href} href={href} className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-xs font-semibold text-amber-900 hover:bg-amber-100">{label}<ArrowUpRight className="h-4 w-4" aria-hidden="true"/></Link>)}</div></section>
+   <section aria-label="Akses cepat" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="mb-3 font-semibold">Akses Cepat</h2><div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{[['/sales/pipeline','Opportunity'],['/sales/revenue','Revenue Register'],['/sales/activities','Sales Activities'],['/sales/forecast','Lihat Forecast']].filter(([href])=>canOpenRoute(data.role,href)).map(([href,label])=><Link key={href} href={href} className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-xs font-semibold text-amber-900 hover:bg-amber-100">{label}<ArrowUpRight className="h-4 w-4" aria-hidden="true"/></Link>)}</div></section>
    {data&&<FinanceWorkspaceGuide role={data.role} currentStation="Executive Dashboard" defaultOpen={data.role==='finance'}/>}
    <section><h2 className="mb-3 flex items-center gap-2 text-base font-semibold"><TrendingUp className="h-5 w-5 text-amber-700"/>Pipeline & Conversion</h2>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
