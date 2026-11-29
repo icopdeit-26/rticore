@@ -3,8 +3,8 @@ import {useRef,useEffect,useState,type FormEvent} from 'react';
 import Link from 'next/link';
 type Item={id:string;kind:string;title:string;href:string};
 type Queue={items:Item[];included_kinds:string[];excluded_kinds:string[];truncated:boolean};
-const labels:Record<string,string>={backup_drill:'Backup drill',job_recovery:'Job recovery',feature_governance:'Feature governance',service_catalog:'Service master',rate_card:'Rate card',activity_profile:'Activity profile',complexity_matrix:'Complexity matrix',pricing_snapshot:'Pricing snapshot',boq_binding:'BoQ binding'};
-const destinations=new Set(['/erp/operations-center','/erp/service-catalog']);
+const labels:Record<string,string>={backup_drill:'Backup drill',job_recovery:'Job recovery',feature_governance:'Feature governance',service_catalog:'Service master',rate_card:'Rate card',activity_profile:'Activity profile',complexity_matrix:'Complexity matrix',pricing_snapshot:'Pricing snapshot',boq_binding:'BoQ binding',flexguard_portal_grant:'FlexGuard portal grant'};
+const destinations=new Set(['/erp/operations-center','/erp/service-catalog','/erp/flexguard-enterprise']);
 export default function NativeApprovalInbox(){
  const [entity,setEntity]=useState(''),[loaded,setLoaded]=useState(''),[data,setData]=useState<Queue|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const req=useRef<AbortController|null>(null);
@@ -23,7 +23,7 @@ export default function NativeApprovalInbox(){
  }
  return <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5" aria-label="Native enterprise approval inbox">
   <h2 className="font-semibold">Native enterprise approval inbox</h2>
-  <p className="text-sm text-slate-600">Katalog/pricing, governance dan operations dalam satu legal entity. Daftar ini bukan seluruh approval enterprise; keputusan tetap melalui modul sumber.</p>
+  <p className="text-sm text-slate-600">Katalog/pricing, governance, operations dan akses portal FlexGuard dalam satu legal entity. Daftar ini bukan seluruh approval enterprise; keputusan tetap melalui modul sumber.</p>
   <form onSubmit={load} className="flex flex-wrap items-end gap-2"><label className="flex flex-col text-sm">Legal Entity ID<input required maxLength={128} value={entity} onChange={e=>{req.current?.abort();setEntity(e.target.value);setData(null);setLoaded('');setError('');setBusy(false);}} className="rounded border p-2"/></label><button disabled={busy||!entity.trim()} className="rounded bg-indigo-700 px-3 py-2 text-sm text-white disabled:opacity-50">{busy?'Memuat…':'Muat / Refresh'}</button></form>
   {error&&<p role="alert" className="text-sm text-red-700">{error} Bukan berarti tidak ada pekerjaan.</p>}
   {data&&<div className="space-y-2 text-sm">

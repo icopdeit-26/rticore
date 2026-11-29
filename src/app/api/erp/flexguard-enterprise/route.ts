@@ -14,7 +14,9 @@ export async function GET(req:Request){
   erpAssert(!a.identity.rolePreview,'Role preview ditolak',403);
   const {db,email,role}=a.identity;const u=new URL(req.url);const entity=u.searchParams.get('legal_entity_id'),wallet=u.searchParams.get('wallet_id');
   erpAssert(['finance','approver','admin'].includes(role),'Akses nilai moneter Finance ditolak',403);
-  erpAssert(['legal_entity_id','wallet_id','portal_admin','service_requests'].every(k=>u.searchParams.getAll(k).length<=1),'Parameter scope ambigu');
+  const keys=['legal_entity_id','wallet_id','portal_admin','service_requests'];
+  erpAssert(keys.every(k=>u.searchParams.getAll(k).length<=1)&&[...u.searchParams.keys()].every(k=>keys.includes(k)),'Parameter scope ambigu atau tidak dikenal');
+  erpAssert((entity===null||erpId(entity))&&(wallet===null||erpId(wallet))&&['portal_admin','service_requests'].every(k=>!u.searchParams.has(k)||u.searchParams.get(k)==='1'),'Scope atau mode register tidak valid');
   erpAssert((!wallet||!!entity)&&(!(u.searchParams.has('portal_admin')||u.searchParams.has('service_requests'))||!!wallet)&&!(u.searchParams.has('portal_admin')&&u.searchParams.has('service_requests')),'Scope wallet wajib dan mode register harus tunggal');
   if(!entity){
    const entities=await db.prepare("SELECT u.id,u.label FROM rticore_erp_org_units u WHERE u.tenant_id=? AND u.kind='legal_entity' AND u.active=1 AND rticore_fg_actor_role(u.tenant_id,u.id,?)=? ORDER BY u.label").bind(TENANT,email,role).all();
@@ -32,10 +34,10 @@ export async function GET(req:Request){
   const scope=await db.prepare("SELECT w.id FROM rticore_flexguard_wallets w JOIN rticore_service_contracts c ON c.tenant_id=w.tenant_id AND c.id=w.contract_id AND c.customer_id=w.customer_id JOIN rticore_erp_project_scopes p ON p.tenant_id=c.tenant_id AND p.project_id=c.project_id AND p.status='approved' WHERE w.tenant_id=? AND p.legal_entity_id=? AND w.id=?").bind(TENANT,entity,wallet).first();
   erpAssert(scope,'Wallet di luar scope',403);
   if(u.searchParams.get('portal_admin')==='1'){
-   const rows=await db.prepare('SELECT id,email,customer_id,reason,status,requested_by,reviewed_by,review_notes,revoked_by,revocation_notes FROM rticore_native_fg_portal_grant WHERE tenant_id=? AND legal_entity_id=? AND wallet_id=? ORDER BY requested_at DESC LIMIT 200').bind(TENANT,entity,wallet).all();
-   const submissions=await db.prepare('SELECT * FROM rticore_native_fg_portal_submission WHERE tenant_id=? AND legal_entity_id=? AND wallet_id=? ORDER BY recorded_at DESC LIMIT 200').bind(TENANT,entity,wallet).all();
+   const rows=await db.prepare('SELECT id,email,customer_id,reason,status,requested_by,reviewed_by,review_notes,revoked_by,revocation_notes FROM rticore_native_fg_portal_grant WHERE tenant_id=? AND legal_entity_id=? AND wallet_id=? ORDER BY requested_at DESC,id LIMIT 201').bind(TENANT,entity,wallet).all();
+   const submissions=await db.prepare('SELECT * FROM rticore_native_fg_portal_submission WHERE tenant_id=? AND legal_entity_id=? AND wallet_id=? ORDER BY recorded_at DESC,id LIMIT 201').bind(TENANT,entity,wallet).all();
    erpAssert(rows.success&&submissions.success,'Register portal tidak tersedia',503);
-   return erpReply({success:true,role,grants:rows.results,submissions:submissions.results,automatic_posting:false});
+   return erpReply({success:true,role,grants:rows.results.slice(0,200),submissions:submissions.results.slice(0,200),truncated:rows.results.length>200||submissions.results.length>200,automatic_posting:false});
   }
   if(u.searchParams.get('service_requests')==='1'){
    const rows=await db.prepare('SELECT * FROM rticore_native_fg_service_request WHERE tenant_id=? AND legal_entity_id=? AND wallet_id=? ORDER BY created_at DESC,id LIMIT 201').bind(TENANT,entity,wallet).all();

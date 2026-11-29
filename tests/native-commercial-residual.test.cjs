@@ -29,12 +29,12 @@ test('FlexGuard related reads retain entity and wallet isolation; scheduler uses
 });
 
 
-function scopedRegister(name,{role='finance',failed=false}={}){
+function scopedRegister(name,{role='finance',failed=false,portalRows=[]}={}){
  const source=fs.readFileSync('src/app/api/erp/'+name+'/route.ts','utf8'),exp={},queries=[];
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const db={prepare:sql=>({bind:(...args)=>{queries.push({sql,args});return {
   first:async()=>sql.includes('AS can_make')?{can_make:true,can_approve:true}:sql.includes(' AS role')?{role}:sql.includes('SELECT w.id')?{id:'wallet-a'}:null,
-  all:async()=>({success:!failed,results:[]})
+  all:async()=>({success:!failed,results:sql.includes('FROM rticore_native_fg_portal_grant')?portalRows:[]})
  };}})};
  vm.runInNewContext(code,{exports:exp,URL,process:{env:{RTICORE_RUNTIME:'hostinger',RTICORE_SERVICE_CATALOG_ENABLED:'1',RTICORE_FLEXGUARD_ENTERPRISE_ENABLED:'1'}},require:n=>{
   if(n==='@/lib/boq-auth')return {authorizeBoQ:async()=>({ok:true,identity:{db,email:'review@example.invalid',role,rolePreview:false}})};
@@ -55,7 +55,7 @@ test('catalog rejects ambiguous scope, masks cost despite inconsistent role gran
  assert.equal((await scopedRegister('service-catalog',{failed:true}).get('legal_entity_id=entity-a')).status,503);
 });
 test('FlexGuard rejects ambiguous scope before database access and joins portal acceptance by full scope',async()=>{
- for(const q of ['legal_entity_id=a&legal_entity_id=b','wallet_id=wallet-a','legal_entity_id=entity-a&portal_admin=1','legal_entity_id=entity-a&wallet_id=wallet-a&portal_admin=1&service_requests=1']){
+ for(const q of ['legal_entity_id=a&legal_entity_id=b','wallet_id=wallet-a','legal_entity_id=entity-a&portal_admin=1','legal_entity_id=entity-a&wallet_id=wallet-a&portal_admin=1&service_requests=1','legal_entity_id=','wallet_id=','legal_entity_id=entity-a&wallet_id=wallet-a&portal_admin=0','legal_entity_id=entity-a&wallet_id=wallet-a&service_requests=','legal_entity_id=entity-a&tenant_id=other']){
   const f=scopedRegister('flexguard-enterprise');assert.equal((await f.get(q)).status,422);assert.equal(f.queries.length,0);
  }
  const f=scopedRegister('flexguard-enterprise');const r=await f.get('legal_entity_id=entity-a&wallet_id=wallet-a&service_requests=1');
@@ -287,4 +287,8 @@ test('COD-07/09 pricing evidence and operational outbox remount state on entity 
  for(const [path,component] of [['src/app/erp/service-catalog/PricingEvidence.tsx','ScopedPricingEvidence'],['src/app/erp/operations-center/FinanceDocking.tsx','ScopedFinanceDocking']]){
   const s=fs.readFileSync(path,'utf8');assert.ok(s.includes('<'+component+' key={props.entity} {...props}/>'));
  }
+});
+
+test('FlexGuard portal governance reports bounded register truncation',async()=>{
+ const f=scopedRegister('flexguard-enterprise',{portalRows:Array.from({length:201},(_,i)=>({id:'grant-'+i}))});const r=await f.get('legal_entity_id=entity-a&wallet_id=wallet-a&portal_admin=1');assert.equal(r.status,200);assert.equal(r.body.grants.length,200);assert.equal(r.body.truncated,true);assert.ok(f.queries.filter(q=>q.sql.includes('FROM rticore_native_fg_portal_')).every(q=>q.sql.includes('LIMIT 201')));
 });
