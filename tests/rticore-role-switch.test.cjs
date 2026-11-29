@@ -51,6 +51,7 @@ function makeRoleRoute(role='admin',failAudit=false){
   const mod=loadTS('src/app/api/sales/role-switch/route.ts',{
     'next/server':{NextResponse},
     '@/lib/boq-auth':auth,
+    '@/lib/native-session':loadTS('src/lib/native-session.ts'),
     '@/lib/boq-domain':{roles},
     '@/lib/enterprise-navigation':{firstAccessibleHref:r=>'/'+r},
     '@/lib/role-preview':preview,
