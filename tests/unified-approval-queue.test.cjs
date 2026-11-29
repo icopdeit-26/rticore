@@ -80,7 +80,8 @@ function nativeFixture({role='approver',preview=false,grant=role,direct=true,cat
  if(n==='@/lib/erp-core')return {erpId:v=>typeof v==='string'&&v.length>0};
  throw Error(n);
  }});
- return {sqls,run:(entity='entity-a')=>exports.GET({url:'https://example.invalid/api/erp/enterprise-approvals?legal_entity_id='+entity})};
+ const get=q=>exports.GET({url:'https://example.invalid/api/erp/enterprise-approvals?'+q});
+ return {sqls,run:(entity='entity-a')=>get('legal_entity_id='+encodeURIComponent(entity)),get};
 }
 test('native approval inbox denies anonymous, preview, unsupported roles, cross-entity and non-native runtime',async()=>{
  for(const [opts,status] of [[{authenticated:false},401],[{preview:true},403],[{role:'sales'},403],[{grant:null},403],[{runtime:'local'},503]]){
@@ -104,4 +105,10 @@ test('native inbox scopes every query, excludes maker, never mutates and respect
 test('native approval UI preserves canonical transaction modules and clears stale legal entity data',()=>{
  const panel=fs.readFileSync(path.join(root,'src/app/approvals/NativeApprovalInbox.tsx'),'utf8');
  assert.match(ui,/<NativeApprovalInbox\/>/);assert.match(panel,/req.current\?\.abort\(\)/);assert.match(panel,/setData\(null\)/);assert.match(panel,/b.read_only!==true/);assert.match(panel,/destinations.has\(x.href\)/);assert.doesNotMatch(panel,/method:\s*['"]POST/);
+});
+
+test('native approval inbox rejects ambiguous or unexpected scope before querying PostgreSQL',async()=>{
+ for(const query of ['', 'legal_entity_id=', 'legal_entity_id=entity-a&legal_entity_id=entity-b', 'legal_entity_id=entity-a&legal_entity_id=entity-a', 'legal_entity_id=entity-a&tenant_id=other', 'legal_entity_id=entity-a&action=approve']){
+  const f=nativeFixture();assert.equal((await f.get(query)).status,422);assert.equal(f.sqls.length,0);
+ }
 });

@@ -29,6 +29,11 @@ const retired=['migrations/0053_enterprise_service_catalog_pricing.sql','migrati
 for(const path of retired)assert.ok(!tracked.has(path),'Legacy migration must not be restored: '+path);
 // Known native counterparts are traceability links, not semantic closure.
 const counterparts={
+ "migrations/0053_enterprise_service_catalog_pricing.sql":["deployment/hostinger/migrations/0067_enterprise_service_catalog.sql","deployment/hostinger/migrations/0068_catalog_pricing_workflow.sql","deployment/hostinger/migrations/0069_catalog_boq_binding.sql","deployment/hostinger/migrations/0072_native_feature_governance.sql","deployment/hostinger/migrations/0089_native_pricing_mandays_emergency.sql","deployment/hostinger/migrations/0090_native_pricing_fixed_tm.sql","deployment/hostinger/migrations/0091_native_pricing_recurring.sql","deployment/hostinger/migrations/0092_native_pricing_tier_volume.sql","deployment/hostinger/migrations/0093_native_pricing_bundle_value.sql"],
+ "migrations/0054_flexguard_enterprise_suite.sql":["deployment/hostinger/migrations/0057_flexguard_native_enterprise.sql","deployment/hostinger/migrations/0063_flexguard_product_terms.sql","deployment/hostinger/migrations/0064_flexguard_product_commands.sql","deployment/hostinger/migrations/0065_flexguard_contract_binding.sql","deployment/hostinger/migrations/0066_flexguard_psa_bridge.sql","deployment/hostinger/migrations/0082_native_flexguard_service_request.sql","deployment/hostinger/migrations/0083_native_flexguard_portal.sql","deployment/hostinger/migrations/0085_native_fg_portal_acceptance_binding.sql","deployment/hostinger/migrations/0088_flexguard_expiry_recovery_evidence.sql"],
+ "migrations/0055_enterprise_cyber_grc_cti_bi_ops.sql":["deployment/hostinger/migrations/0073_native_operations_queue.sql","deployment/hostinger/migrations/0074_native_job_recovery.sql","deployment/hostinger/migrations/0081_native_cti_grc_registers.sql","deployment/hostinger/migrations/0084_native_backup_drill.sql","deployment/hostinger/migrations/0086_native_technical_team_scope.sql","deployment/hostinger/migrations/0087_native_cti_grc_lifecycle.sql"],
+ "migrations/0056_vapt_dfir_soc_sla_enterprise.sql":["deployment/hostinger/migrations/0077_native_dfir_custody.sql","deployment/hostinger/migrations/0078_native_soc_sla.sql","deployment/hostinger/migrations/0079_native_vapt_engagement.sql","deployment/hostinger/migrations/0080_native_vapt_findings.sql","deployment/hostinger/migrations/0086_native_technical_team_scope.sql"],
+
  '.github/workflows/hostinger-candidate-ci.yml':[".github/workflows/hostinger-node22-build.yml",".github/workflows/business-hosting-release-contract-ci.yml",".github/workflows/native-schema-inventory-ci.yml"],
  'deployment/hostinger/rticore-worker.service':["deployment/hostinger/BUSINESS-HOSTING.md","scripts/native-operations-worker.mjs","scripts/run-native-sales-cron.mjs","scripts/business-iam-cleanup.mjs"],
  'deployment/hostinger/rticore.service':["deployment/hostinger/BUSINESS-HOSTING.md","scripts/start-hostinger.mjs"],
@@ -70,5 +75,10 @@ const files=m.files.map(f=>{
 const migrations=nativeMigrationManifest();
 assert.equal(new Set(migrations.map(x=>x.path)).size,migrations.length,'Duplicate native migration path');
 for(const migration of migrations)assert.equal(tracked.get(migration.path)?.type,'blob','Untracked native migration: '+migration.path);
+const migrationPaths=new Set(migrations.map(x=>x.path));
+for(const source of retired){
+ assert.ok(counterparts[source]?.length,'Missing native replacement mapping: '+source);
+ for(const target of counterparts[source])assert.ok(migrationPaths.has(target),'Legacy replacement not in reviewed native manifest: '+target);
+}
 const counts=Object.fromEntries([...new Set(files.map(f=>f.status))].map(s=>[s,files.filter(f=>f.status===s).length]));
 console.log(JSON.stringify({scope:'current-head source inventory; not semantic or functional certification',source_sha:m.source,inventory_baseline_sha:m.baseline,head_sha:head,source_tree_verified:sourceTree!==null,inventory:files.length,counts,native_migration_paths:migrations,unresolved:files.filter(f=>f.status.endsWith('review-required')).length,certified:false,files},null,2));

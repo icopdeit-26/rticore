@@ -26,8 +26,8 @@ export async function GET(req:Request){
  const {db,role,email,rolePreview}=a.identity;
  if(rolePreview||!['approver','finance'].includes(role))return reply({success:false,message:'Akses antrean native ditolak.'},403);
  if(process.env.RTICORE_RUNTIME!=='hostinger')return reply({success:false,message:'Native runtime required.'},503);
- const entity=new URL(req.url).searchParams.get('legal_entity_id');
- if(!erpId(entity))return reply({success:false,message:'Legal entity wajib.'},422);
+ const q=new URL(req.url).searchParams,entity=q.get('legal_entity_id');
+ if(q.getAll('legal_entity_id').length!==1||[...q.keys()].some(k=>k!=='legal_entity_id')||!erpId(entity))return reply({success:false,message:'Scope legal entity tidak valid.'},422);
  const me=email.toLowerCase();
  try{
   const grant=await db.prepare('SELECT rticore_fg_actor_role(?,?,?) AS role').bind(TENANT,entity,me).first<{role:string|null}>();
