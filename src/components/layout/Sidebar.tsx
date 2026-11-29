@@ -149,11 +149,11 @@ export const Sidebar:React.FC<SidebarProps> = ({role,desktopOpen,mobileOpen,onCl
 
   return (
     <>
-      <div className={['no-print hidden shrink-0 overflow-hidden border-slate-200 bg-white transition-[width] duration-300 ease-in-out lg:block',
+      <div className={['no-print hidden min-h-0 shrink-0 self-stretch overflow-hidden border-slate-200 bg-white transition-[width] duration-300 ease-in-out lg:block',
         desktopOpen?'w-80 border-r':'w-0'].join(' ')}>
         {desktopOpen&&(
           <aside id="rticore-left-sidebar-desktop" aria-label="Navigasi modul RTICORE"
-            className="sticky top-0 h-[calc(100dvh-4rem)] w-80 overflow-hidden">
+            className="h-full min-h-0 w-80 overflow-hidden">
             <NavigationContent role={role} onClose={onClose} onNavigate={()=>{}} mobile={false}/>
           </aside>
         )}
