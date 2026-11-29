@@ -88,3 +88,14 @@ test('White & Gold integration preserves canonical route visibility and customer
  assert.match(sidebar,/bg-amber-100\/70/);
  assert.match(navbar,/aria-controls="rticore-left-sidebar-desktop"/);
 });
+
+test('White & Gold commercial controls retain keyboard focus and neutral status semantics', () => {
+  const shared = read('src/components/sales/CommercialUI.tsx');
+  const input = shared.match(/export const inputStyle='([^']+)'/);
+  const button = shared.match(/export const buttonStyle='([^']+)'/);
+  assert.ok(input && button);
+  for (const token of ['focus:border-amber-600','focus:ring-2','focus:ring-amber-100']) assert.ok(input[1].split(' ').includes(token), token);
+  for (const token of ['bg-amber-800','hover:bg-amber-900','focus-visible:outline','focus-visible:outline-2','focus-visible:outline-offset-2','focus-visible:outline-amber-700','disabled:opacity-40']) assert.ok(button[1].split(' ').includes(token), token);
+  assert.match(shared, /role="status" className="[^"]*bg-blue-50/);
+  assert.match(shared, /<button disabled=\{disabled\} className=\{buttonStyle\}/);
+});
