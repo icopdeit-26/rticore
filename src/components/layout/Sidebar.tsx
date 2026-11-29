@@ -98,7 +98,7 @@ function NavigationContent({role, onClose, onNavigate, mobile}:{
             <details key={group.id+':'+(term?'search':'default')} open={Boolean(term)||activeGroup||group.id==='workspace'}
               className="group rounded-2xl border border-transparent bg-white open:border-slate-100 open:bg-white">
               <summary className="flex min-h-10 cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-500 [&::-webkit-details-marker]:hidden">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 group-open:bg-amber-100">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700 group-open:bg-amber-100">
                   <Icon className="h-[18px] w-[18px]" aria-hidden="true"/>
                 </span>
                 <span className="min-w-0 flex-1 leading-snug">{group.label.replace(/^\d+ · /,'')}</span>
@@ -112,7 +112,7 @@ function NavigationContent({role, onClose, onNavigate, mobile}:{
                     <Link key={item.href} href={item.href} onClick={onNavigate}
                       aria-current={active?'page':undefined}
                       className={['relative flex min-h-10 items-center rounded-lg px-3 py-2 text-xs leading-snug transition focus-visible:outline-2 focus-visible:outline-amber-500',
-                        active?'bg-amber-50 font-bold text-amber-900 shadow-sm before:absolute before:-left-[14px] before:h-6 before:w-0.5 before:rounded before:bg-amber-600':'font-medium text-slate-600 hover:bg-white hover:text-amber-800'].join(' ')}>
+                        active?'bg-amber-100/70 font-bold text-amber-900 shadow-sm before:absolute before:-left-[14px] before:h-6 before:w-0.5 before:rounded before:bg-amber-600':'font-medium text-slate-600 hover:bg-white hover:text-amber-800'].join(' ')}>
                       {item.label}
                     </Link>
                   );
