@@ -11,8 +11,14 @@ test('RTICORE account dropdown exposes native SSO logout on mobile and desktop',
   assert.match(navbar, /aria-label="Menu akun dan logout"/);
   assert.match(navbar, /Keluar \/ Logout/);
   assert.match(navbar, /LogoutButton/);
-  assert.match(sidebar, /Keluar akun \/ Logout/);
-  assert.match(sidebar, /LogoutButton/);
+  assert.doesNotMatch(sidebar, /LogoutButton|Keluar akun \/ Logout/);
+  assert.match(sidebar, /h-full min-h-0 w-80 overflow-hidden/);
+  const logout=read('src/components/auth/LogoutButton.tsx');
+  assert.match(logout, /fetch\('\/api\/business-auth',\{method:'POST',credentials:'same-origin'/);
+  assert.match(logout, /JSON\.stringify\(\{action:'logout'\}\)/);
+  assert.match(logout, /if\(!response\.ok\)throw Error/);
+  assert.match(logout, /window\.location\.assign\('\/login'\)/);
+  assert.match(logout, /\/oauth2\/sign_out\?rd=%2Flogin/);
   assert.doesNotMatch(navbar, /document\.cookie\s*=/);
 });
 

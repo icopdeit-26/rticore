@@ -69,10 +69,18 @@ export function compareLedger(manifest,rows,verifySource=()=>true){
     if(!item||seen.has(row.path)||row.sha256!==item.sha256||row.stream!==migrationIdentity(item.path).stream||Number(row.version)!==migrationIdentity(item.path).version||!/^[a-f0-9]{40}$/.test(row.source_sha||'')||!Number.isFinite(Date.parse(row.applied_at))||!verifySource(row))invalid.push(row.path);
     seen.add(row.path);
   }
-  // Compare by manifest order, not timestamps or numeric versions across streams.
+  // A complete set is not proof of ordered application: validate the prefix
+  // and recorded application chronology in manifest order across both streams.
   let prefix=0;
   while(prefix<manifest.length&&seen.has(manifest[prefix].path))prefix++;
   for(const item of manifest.slice(prefix))if(seen.has(item.path)&&!invalid.includes(item.path))invalid.push(item.path);
+  const byPath=new Map(rows.map(row=>[row.path,row]));
+  let previous=-Infinity;
+  for(const item of manifest.slice(0,prefix)){
+    const timestamp=new Date(byPath.get(item.path).applied_at).getTime();
+    if(timestamp<previous&&!invalid.includes(item.path))invalid.push(item.path);
+    if(Number.isFinite(timestamp))previous=Math.max(previous,timestamp);
+  }
   return {complete:invalid.length===0&&prefix===manifest.length,invalid,missing:manifest.filter(x=>!seen.has(x.path)).map(x=>x.path),next:manifest[prefix]?.path??null};
 }
 async function verifyTarget(client,target){

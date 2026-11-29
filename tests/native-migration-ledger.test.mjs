@@ -54,3 +54,15 @@ test('runner rejects out-of-order and wrong owner before executing migration bod
   assert.ok(!calls.includes('SELECT 1;'));assert.equal(calls.at(-1),'ROLLBACK');
  }
 });
+
+
+test('complete ledger rejects receipts applied in reverse chronological order across streams',()=>{
+ const selected=[manifest[0],manifest.at(-1)];
+ const row=(entry,time)=>({...migrationIdentity(entry.path),sha256:entry.sha256,source_sha:'a'.repeat(40),applied_at:new Date(time)});
+ const first=row(selected[0],'2026-11-29T10:00:00.002Z');
+ const second=row(selected[1],'2026-11-29T10:00:00.001Z');
+ assert.equal(compareLedger(selected,[first,second],()=>true).complete,false);
+ assert.deepEqual(compareLedger(selected,[first,second],()=>true).invalid,[second.path]);
+ const valid={...second,applied_at:new Date('2026-11-29T10:00:00.003Z')};
+ assert.equal(compareLedger(selected,[valid,first],()=>true).complete,true);
+});
