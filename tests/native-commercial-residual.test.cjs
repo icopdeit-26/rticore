@@ -206,6 +206,8 @@ test('CAMS acknowledgement refuses ambiguous selectors and failed financial line
  const source=fs.readFileSync('src/app/api/finance/cams-docking/route.ts','utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const key='OUTBOX-JRN-12345678-1234-1234-1234-123456789abc', origin='https://example.invalid';
+ const contract={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/cams-journal-contract.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:contract,require});
+ assert.equal(typeof contract.validJournalIdempotencyKey,'function');
  function setup(failed){
   const exports={},queries=[];
   class DockingError extends Error{constructor(code,status=422){super(code);this.code=code;this.status=status;}}
@@ -217,13 +219,14 @@ test('CAMS acknowledgement refuses ambiguous selectors and failed financial line
    if(n==='@/lib/cams-runtime-boundary')return {camsDatabaseMode:()=> 'hostinger'};
    if(n==='@/lib/sales-workflow')return {TENANT:'defendit360'};
    if(n==='@/lib/bounded-json')return {RequestBodyError:class extends Error{}};
-   if(n==='@/lib/cams-journal-contract')return {DockingError,serviceRequestContextAllowed:()=>true,validToken:()=>true,independentPostingEvidence:()=>true,lineSignature:()=> 'same'};
+   if(n==='@/lib/cams-journal-contract')return {DockingError,serviceRequestContextAllowed:()=>true,validToken:()=>true,independentPostingEvidence:()=>true,lineSignature:()=> 'same',validJournalIdempotencyKey:contract.validJournalIdempotencyKey};
    throw Error(n);
   }});
   return {queries,get:q=>exports.GET({url:origin+'/?'+q,headers:{get:()=>null}})};
  }
  const a=setup(false);assert.equal((await a.get('idempotencyKey='+key+'&idempotencyKey='+key)).status,422);assert.equal(a.queries.length,0);
  const b=setup(false);assert.equal((await b.get('idempotencyKey='+key+'&entity=other')).status,422);assert.equal(b.queries.length,0);
+ for(const invalid of ['OUTBOX-JRN-'+'-'.repeat(36),'OUTBOX-JRN-'+'a'.repeat(36),'outbox-jrn-'+key.slice(11),key+'x']){const f=setup(false);assert.equal((await f.get('idempotencyKey='+invalid)).status,422);assert.equal(f.queries.length,0);}
  const c=setup(true);assert.equal((await c.get('idempotencyKey='+key)).status,503);
  const d=setup(false);const result=await d.get('idempotencyKey='+key);assert.equal(result.status,200);assert.equal((await result.json()).status,'reconciled');
  const line=d.queries.find(x=>x.sql.includes('rticore_gl_lines'));assert.match(line.sql,/d\.journal_id=l\.journal_id/);assert.match(line.sql,/d\.legal_entity_id=\?/);assert.deepEqual(line.args,['entity-a','defendit360','gl-a']);
