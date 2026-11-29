@@ -252,3 +252,39 @@ test('customer portal rejects ambiguous or foreign selectors and fails closed on
  for(const opts of [{writeOK:false},{changes:0},{changes:2},{returnedId:'wrong-id'}])assert.equal((await portal(opts).post()).status,503);
  const acceptedPortal=portal(),accepted=await acceptedPortal.post();assert.match(acceptedPortal.queries.find(x=>x.sql.startsWith('INSERT')).sql,/RETURNING id$/);assert.equal(accepted.status,201);assert.equal(accepted.body.automatic_posting,false);assert.equal(accepted.body.internal_review_required,true);
 });
+
+
+test('COD-08 catalog denies unknown and empty scope before querying',async()=>{
+ for(const q of ['legal_entity_id=','legal_entity_id=entity-a&mode=all','entity=other']){
+  const f=scopedRegister('service-catalog');assert.equal((await f.get(q)).status,422);assert.equal(f.queries.length,0);
+ }
+});
+test('COD-10 CAMS inbox rejects ambiguous selectors and distinguishes unavailable reads from empty results',async()=>{
+ const source=fs.readFileSync('src/app/api/finance/cams-inbox/route.ts','utf8');
+ const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ function fixture({scopeOK=true,rowsOK=true,grant=true}={}){
+  const exports={},queries=[];
+  const db={prepare:sql=>({bind:(...args)=>{queries.push({sql,args});return {all:async()=>sql.includes('FROM rticore_finance_role_assignments')?{success:scopeOK,results:grant?[{finance_role:'financial_controller'}]:[]}:{success:rowsOK,results:[]}};}})};
+  vm.runInNewContext(code,{exports,URL,Response,process:{env:{CAMS_FINANCE_DOCKING_ENABLED:'true',CAMS_FINANCE_LEGAL_ENTITY_ID:'entity-a'}},require:n=>{
+   if(n==='@/lib/boq-auth')return {privateHeaders:{'Cache-Control':'no-store'},authorizeBoQ:async()=>({ok:true,identity:{db,email:'review@example.invalid',role:'finance',rolePreview:false}})};
+   if(n==='@/lib/cams-runtime-boundary')return {camsDatabaseMode:()=> 'hostinger',camsInboxScope:(_env,e)=>e==='entity-a'?{entity:e,source:'cams-a'}:null,camsReviewAllowed:()=>false};
+   if(n==='@/lib/cams-review-actions'||n==='@/lib/bounded-json')return {};
+   if(n==='@/lib/sales-workflow')return {TENANT:'defendit360'};
+   throw Error(n);
+  }});
+  return {queries,get:q=>exports.GET({url:'https://example.invalid/?'+q})};
+ }
+ for(const q of ['legalEntityId=entity-a&legalEntityId=other','legalEntityId=entity-a&source=other','legalEntityId=']){
+  const f=fixture();assert.equal((await f.get(q)).status,400);assert.equal(f.queries.length,0);
+ }
+ const foreign=fixture();assert.equal((await foreign.get('legalEntityId=other')).status,403);assert.equal(foreign.queries.length,0);
+ const failed=fixture({scopeOK:false});assert.equal((await failed.get('')).status,503);assert.equal(failed.queries.length,1);
+ assert.equal((await fixture({grant:false}).get('')).status,403);
+ assert.equal((await fixture({rowsOK:false}).get('')).status,503);
+ const allowed=fixture();const r=await allowed.get('');assert.equal(r.status,200);assert.deepEqual((await r.json()).receipts,[]);assert.deepEqual(allowed.queries[1].args,['entity-a','cams-a']);
+});
+test('COD-07/09 pricing evidence and operational outbox remount state on entity changes',()=>{
+ for(const [path,component] of [['src/app/erp/service-catalog/PricingEvidence.tsx','ScopedPricingEvidence'],['src/app/erp/operations-center/FinanceDocking.tsx','ScopedFinanceDocking']]){
+  const s=fs.readFileSync(path,'utf8');assert.ok(s.includes('<'+component+' key={props.entity} {...props}/>'));
+ }
+});

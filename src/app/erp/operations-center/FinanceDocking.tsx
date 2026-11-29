@@ -1,7 +1,10 @@
 'use client';
 import {useEffect,useState} from 'react';
 type Event={id:string;event_type:string;status:string;retry_count:number;event_timestamp:string;digest_valid:boolean;resulting_journal_id:string|null;journal_status:string|null};
-export default function FinanceDocking({entity}:{entity:string}){
+export default function FinanceDocking(props:{entity:string}){
+ return <ScopedFinanceDocking key={props.entity} {...props}/>;
+}
+function ScopedFinanceDocking({entity}:{entity:string}){
  const [rows,setRows]=useState<Event[]|null>(null),[error,setError]=useState(''),[truncated,setTruncated]=useState(false),[draft,setDraft]=useState(''),[event,setEvent]=useState('');
  useEffect(()=>{const c=new AbortController();setRows(null);setError('');setTruncated(false);
  void(async()=>{try{const r=await fetch('/api/erp/finance-docking-bridge?'+new URLSearchParams({legal_entity_id:entity,...(event?{event_id:event}:{})}),{credentials:'same-origin',cache:'no-store',signal:c.signal});const b=await r.json();if(!r.ok||b.success!==true||b.legal_entity_id!==entity||b.event_id!==(event||null)||b.read_only!==true||b.automatic_posting!==false||!Array.isArray(b.events))throw Error();if(!c.signal.aborted){setRows(b.events);setTruncated(b.truncated===true);}}catch{if(!c.signal.aborted)setError('Register docking tidak tersedia atau akses ditolak.');}})();return()=>c.abort();},[entity,event]);

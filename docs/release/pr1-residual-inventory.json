@@ -1,7 +1,7 @@
 {
   "source": "d9219ab257843cb21f2714b6937a8b1263a7fbae",
-  "baseline": "1310c506425328eb11f7c3bdbd498d4688ac9161",
-  "scope": "All 155 changed paths from PR #1 at pinned source HEAD; source/target Git blobs, not independent semantic disposition.",
+  "baseline": "c8bff519f4e05dc41defdac5e2868f7a2db79ba7",
+  "scope": "All 155 changed paths from PR #1 at pinned source HEAD; refreshed against candidate c8bff519 before remediation. Blob classification only; independent review remains required.",
   "files": [
     {
       "path": ".gitattributes",
@@ -66,7 +66,7 @@
     {
       "path": ".github/workflows/rticore-customer-delivery-ci.yml",
       "source": "a12a6e5b936660681045e363b8abf21815a36c0c",
-      "target": "e738a72743ca394b04966d1494232dfdc155fb75",
+      "target": "1cea7267dd670f7c8f7eff88a7ab29a385c5fe3b",
       "disposition": "semantic-review"
     },
     {
@@ -96,7 +96,7 @@
     {
       "path": ".github/workflows/rticore-modules-13-15-ci.yml",
       "source": "48bf49f6f677d1a464d082c0a0eb61a45d9ecb4b",
-      "target": "35a86efb48747c1b3ddc17cc995c566b999994c8",
+      "target": "013dbfd064334efbc208c4ae80700b1e75a81a1a",
       "disposition": "semantic-review"
     },
     {
@@ -564,38 +564,38 @@
     {
       "path": "src/app/api/erp/enterprise-approvals/route.ts",
       "source": "d31329262e14b1925ab24cfb0e0aaacfa23f737f",
-      "target": null,
-      "disposition": "native-port-review"
+      "target": "f44f9d62bff6ac4b0da095d84be5b143d22ee24c",
+      "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/erp/executive-command/route.ts",
       "source": "55bba3801b75e9bacb3cbc56ca88abe735775a17",
-      "target": null,
-      "disposition": "native-port-review"
+      "target": "37f4c0ac6e288edac045a7d2e8a6d1b155382eef",
+      "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/erp/finance-docking-bridge/route.ts",
       "source": "9bab6749d56e3ecf85b8285125e4c4cc9a594cd3",
-      "target": null,
-      "disposition": "native-port-review"
+      "target": "305e25ec92a1c7dcace166a2cd12bcbc59aa9683",
+      "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/erp/flexguard-enterprise/route.ts",
       "source": "370b351921efd7ce594060be55d24d0c7f2ab0e0",
-      "target": "551b43ca4dbbdc9bd2c27e3010e141a49e5b9b93",
+      "target": "4ee272fa2e28336003cac2127d295e86ace976aa",
       "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/erp/operations-jobs/route.ts",
       "source": "5894f391ae87845bcd583169f6346920482bad67",
-      "target": "746aaf1cfe067c2a7f8d28fa4200fb02971ac94d",
+      "target": "f9919305c35049d00a3b90befc3fd3ed8adb62b8",
       "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/erp/pricing-engine/route.ts",
       "source": "ef6870d0abda75cfafabe80ef98bcdb85c1b71df",
-      "target": null,
-      "disposition": "native-port-review"
+      "target": "a58c27e9a1c0d16b883d5d7b599d0551985ec5f6",
+      "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/erp/procurement/route.ts",
@@ -606,7 +606,7 @@
     {
       "path": "src/app/api/erp/service-catalog/route.ts",
       "source": "19b60ec6e026449a5a379dfdf5751251f77ef4c6",
-      "target": "98fb3e9fc0810aef1b36f67becc232ed1c95744f",
+      "target": "101612d2c36a077efb0719b3a83077ba20f5dbd3",
       "disposition": "semantic-review"
     },
     {
@@ -624,7 +624,7 @@
     {
       "path": "src/app/api/health/ready/route.ts",
       "source": "d69ac1f5fdd51af639237fa5148b793c35478de1",
-      "target": "6f30cfef6b48e50241def84ae2ef5250efc0d08c",
+      "target": "5ef95dcb69f0ef5e691801275c0d806fc83357c0",
       "disposition": "semantic-review"
     },
     {
@@ -636,7 +636,7 @@
     {
       "path": "src/app/api/portal/flexguard/route.ts",
       "source": "0676a4f28b2190a77a67b1268ff52de0139f444d",
-      "target": "523859b9bfacc445cc9bd46800e3154fec6a6c4c",
+      "target": "d813881fa643b378dade1020da7caa4b870fc3f7",
       "disposition": "semantic-review"
     },
     {
@@ -678,7 +678,7 @@
     {
       "path": "src/app/erp/operations-center/page.tsx",
       "source": "70ba2076db8c1fd349777bf886d155a38afc02c6",
-      "target": "8d08d709f19d54c65b99191f5b67c162ec3d5b88",
+      "target": "d07280189a1bb373538e1ad706ae6ec76fdcc5f9",
       "disposition": "semantic-review"
     },
     {
@@ -690,7 +690,7 @@
     {
       "path": "src/app/erp/service-catalog/page.tsx",
       "source": "3981d135f69002097f4909d48233ecd659c5d6e6",
-      "target": "a2f7951971c5dda6a1d225fbd7be5faa02395d28",
+      "target": "7de8d969988bf5578fb561946160c3e02069ddef",
       "disposition": "semantic-review"
     },
     {
@@ -726,7 +726,7 @@
     {
       "path": "src/components/layout/Navbar.tsx",
       "source": "6b5b1bbc7b2b7aac400052a72b1fd33780b58556",
-      "target": "c2a707de8789a55877dba09b6b12fd6b99eca7ad",
+      "target": "8034aaf2b8e0037c3e9c5f463e1eed14e2ced143",
       "disposition": "semantic-review"
     },
     {

@@ -14,7 +14,7 @@ export async function GET(req:Request){
   erpAssert(enabled(),'Service Catalog release gate belum aktif',503);
   const {db,email,role,rolePreview}=a.identity;erpAssert(!rolePreview&&roles.includes(role),'Akses ditolak',403);
   const query=new URL(req.url).searchParams,entity=query.get('legal_entity_id');
-  erpAssert(query.getAll('legal_entity_id').length<=1,'Parameter legal entity ambigu');
+  erpAssert(query.getAll('legal_entity_id').length<=1&&[...query.keys()].every(k=>k==='legal_entity_id')&&(entity===null||erpId(entity)),'Parameter legal entity tidak valid');
   if(!entity){
    const units=await db.prepare("SELECT id,code,label FROM rticore_erp_org_units u WHERE u.tenant_id=? AND u.kind='legal_entity' AND u.active=1 AND rticore_fg_actor_role(u.tenant_id,u.id,?)=? ORDER BY code LIMIT 201").bind(TENANT,email,role).all();
    erpAssert(units.success,'Register legal entity tidak tersedia',503);

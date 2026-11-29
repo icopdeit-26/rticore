@@ -1,6 +1,9 @@
 'use client';
 import {useEffect,useState} from 'react';
-export default function PricingEvidence({entity,ids}:{entity:string;ids:string[]}){
+export default function PricingEvidence(props:{entity:string;ids:string[]}){
+ return <ScopedPricingEvidence key={props.entity} {...props}/>;
+}
+function ScopedPricingEvidence({entity,ids}:{entity:string;ids:string[]}){
  const [comparison,setComparison]=useState<Record<string,unknown>[]>([]);
  const [id,setId]=useState(''),[data,setData]=useState<Record<string,unknown>|null>(null),[error,setError]=useState('');
  useEffect(()=>{setData(null);setError('');if(!id||!ids.includes(id))return;const c=new AbortController();
