@@ -81,15 +81,35 @@ test('Admin sees encryption readiness without seeing secrets and gets actionable
 test('AI action does not overlay Admin API key controls on mobile',()=>{
  const component=text('src/components/ai/AIWorkbench.tsx');
  const shell=text('src/components/layout/AppShell.tsx');
- const trigger=component.slice(component.indexOf("{pathname!=='/settings/ai'"),component.indexOf('</button>}'));
+ const start=component.indexOf("{!contextOnly&&pathname!=='/settings/ai'");
+ assert.ok(start>=0,'launcher must be guarded by contextOnly and settings route');
+ const end=component.indexOf('</button>}',start);
+ assert.ok(end>start,'launcher closing tag must exist');
+ const trigger=component.slice(start,end);
  assert.match(component,/pathname!=='\/settings\/ai'/);
  // Mobile action belongs to document flow, before the form. Desktop can float.
- const classes=trigger.match(/className="([^"]+)"/)[1].split(/\s+/);
+ const classMatch=trigger.match(/className="([^"]+)"/);
+ assert.ok(classMatch,'launcher must have explicit responsive classes');
+ const classes=classMatch[1].split(/\s+/);
  assert.ok(classes.includes('inline-flex'));
  assert.ok(classes.includes('min-h-11'));
  assert.ok(classes.includes('lg:fixed'));
  assert.ok(!classes.includes('fixed')&&!classes.includes('absolute'));
  assert.ok(!classes.some(c=>/^(?:sm:|md:)?(?:fixed|absolute)$/.test(c)));
- assert.match(shell,/<main[^>]*>\s*{role&&<AIWorkbench\/>}\s*{children}/);
+ // Global drafting launcher was intentionally removed; retain explicit navbar assistant.
+ assert.match(shell,/\{role&&<AIWorkbench contextOnly\/>\}/);
+ assert.doesNotMatch(shell,/<AIWorkbench\s*\/>/);
+ assert.match(component,/if\(contextOnly&&!open\)return null/);
+ assert.match(component,/\{!contextOnly&&pathname/);
+ assert.match(component,/addEventListener\('rticore-ai-context',receive\)/);
+ assert.match(component,/if\(!approved\|\|!providers.length\|\|busy\)return/);
+ assert.match(shell,/<main[^>]*>\s*{children}/);
+ const navbar=text('src/components/layout/Navbar.tsx');
+ assert.match(navbar,/title="Buka AI Business Assistant"/);
+ assert.match(navbar,/aiAssistantOpen && typeof document !== 'undefined' && createPortal/);
+ assert.match(navbar,/aria-modal="true"/);
+ assert.match(navbar,/fetch\('\/api\/ai\/generate'/);
+ assert.match(shell,/lg:h-dvh lg:overflow-hidden/);
+ assert.match(shell,/print:overflow-visible/);
  assert.match(component,/aria-label="Buka opsi AI untuk drafting dan analisis"/);
 });

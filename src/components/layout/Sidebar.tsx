@@ -1,5 +1,4 @@
 'use client';
-import {LogoutButton} from '@/components/auth/LogoutButton';
 
 import React, {useEffect, useState} from 'react';
 import Link from 'next/link';
@@ -128,10 +127,6 @@ function NavigationContent({role, onClose, onNavigate, mobile}:{
           </div>
         )}
       </nav>
-      <div className="shrink-0 border-t border-slate-100 bg-slate-50 px-5 py-3">
-        <p className="text-[11px] font-semibold text-slate-600">RTICORE · Integrated Business Platform</p>
-        <LogoutButton className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-rose-500" label="Keluar akun / Logout"/>
-      </div>
     </div>
   );
 }
@@ -149,11 +144,11 @@ export const Sidebar:React.FC<SidebarProps> = ({role,desktopOpen,mobileOpen,onCl
 
   return (
     <>
-      <div className={['no-print hidden shrink-0 overflow-hidden border-slate-200 bg-white transition-[width] duration-300 ease-in-out lg:block',
+      <div className={['no-print hidden min-h-0 shrink-0 self-stretch overflow-hidden border-slate-200 bg-white transition-[width] duration-300 ease-in-out lg:block',
         desktopOpen?'w-80 border-r':'w-0'].join(' ')}>
         {desktopOpen&&(
           <aside id="rticore-left-sidebar-desktop" aria-label="Navigasi modul RTICORE"
-            className="sticky top-0 h-[calc(100dvh-4rem)] w-80 overflow-hidden">
+            className="h-full min-h-0 w-80 overflow-hidden">
             <NavigationContent role={role} onClose={onClose} onNavigate={()=>{}} mobile={false}/>
           </aside>
         )}
