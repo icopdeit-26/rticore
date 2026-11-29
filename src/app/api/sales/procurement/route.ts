@@ -1,10 +1,11 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
 import {safeID,TENANT} from '@/lib/sales-workflow';
 import {canDecideBid,requirementKinds,complianceStatuses,type ProcurementBid} from '@/lib/sales-procurement';
 export const dynamic='force-dynamic';
 const resp=(body:unknown,status=200)=>Response.json(body,{status,headers:privateHeaders});
 const fail=(message:string,status=400)=>resp({success:false,message},status);
-const sameOrigin=(req:Request)=>!req.headers.get('origin')||req.headers.get('origin')===new URL(req.url).origin;
+const sameOrigin=(req:Request)=>mutationRequestOriginAllowed(req);
 const roles=['admin','sales','presales','finance','approver','legal'];
 type DealRow={id:string;created_by:string;stage:string;data_json:string};
 type RequirementRow={id:string;created_by:string;kind:string;status:string;file_reference:string;source_content_hash:string};

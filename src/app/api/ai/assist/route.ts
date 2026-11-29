@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import { NextResponse } from 'next/server';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {reserveAIRequest} from '@/lib/ai-request-budget';
@@ -24,8 +25,7 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  if(a.identity.rolePreview||!roles.includes(a.identity.role))return json({success:false,message:'Tidak memiliki izin untuk menggunakan AI.'},403);
- const origin=req.headers.get('origin');
- if(!aiOriginAllowed(origin,new URL(req.url).origin,req.headers.get('sec-fetch-site'),process.env.RTICORE_RUNTIME==='hostinger'))return json({success:false,message:'Origin ditolak'},403);
+ if(!(process.env.RTICORE_RUNTIME==='hostinger'?mutationRequestOriginAllowed(req):aiOriginAllowed(req.headers.get('origin'),new URL(req.url).origin,req.headers.get('sec-fetch-site'),false)))return json({success:false,message:'Origin ditolak'},403);
  let data:Record<string,unknown>;
  try{data=await readBoundedJSON(req,8000);}
  catch(e){return json({success:false,message:'Payload AI harus JSON valid dengan ukuran terbatas'},e instanceof RequestBodyError?e.status:400);}

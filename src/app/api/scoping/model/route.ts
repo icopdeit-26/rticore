@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import { authorizeBoQ, privateHeaders } from '@/lib/boq-auth';
 import { activeScopingModel } from '@/lib/scoping-model-store';
 import { calibrationFactor, isCalibrationDue } from '@/lib/scoping-calibration';
@@ -34,7 +35,7 @@ export async function POST(req:Request){
   const reply=(body:unknown,status=200)=>Response.json(body,{status,headers:privateHeaders});
   if(!['admin','finance','presales','sales','approver'].includes(role))return reply({success:false},403);
   const origin=req.headers.get('origin');
-  const sameOrigin=isLoopbackRequest(req)?isSameLocalOrigin(req):
+  const sameOrigin=process.env.RTICORE_RUNTIME==='hostinger'?mutationRequestOriginAllowed(req):isLoopbackRequest(req)?isSameLocalOrigin(req):
     req.headers.get('sec-fetch-site')!=='cross-site'&&(!origin||origin===new URL(req.url).origin);
   if(!sameOrigin)return reply({success:false},403);
   try{
