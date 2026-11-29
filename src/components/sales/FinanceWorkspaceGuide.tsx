@@ -400,7 +400,8 @@ export function FinanceWorkspaceGuide({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen || role === 'finance');
-  if (role !== 'finance' && role !== 'admin') return null;
+  // This guide is role-specific UI, not an authorization grant.
+  if (role !== 'finance') return null;
 
   const buildHref = (href: string, preserve?: boolean) =>
     preserve && opportunityId ? `${href}?opportunity_id=${encodeURIComponent(opportunityId)}` : href;
