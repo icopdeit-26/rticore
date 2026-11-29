@@ -7,8 +7,8 @@ const root = path.resolve(__dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const nextConfig = fs.readFileSync(path.join(root, 'next.config.mjs'), 'utf8');
 
-test('Next.js 16.4.2 and React 19 use pinned matching versions', () => {
-  assert.equal(pkg.dependencies.next, '16.4.2');
+test('Next.js 16.4.5 security patch and React 19 use pinned matching versions', () => {
+  assert.equal(pkg.dependencies.next, '16.4.5');
   assert.equal(pkg.dependencies.react, '19.2.0');
   assert.equal(pkg.dependencies['react-dom'], '19.2.0');
   assert.match(pkg.dependencies['@types/react'], /^\^19\./);
@@ -106,4 +106,25 @@ test('Hostinger production-only installs include CSS and TypeScript build depend
   }
   assert.ok(pkg.devDependencies.playwright);
   assert.ok(pkg.devDependencies.esbuild);
+});
+
+
+test('Next security patch locks and installs matching framework and SWC versions', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  const version = '16.4.5'; // GHSA-mfr8-8qww-v76h patched release
+  assert.equal(pkg.dependencies.next, version);
+  assert.equal(lock.packages[''].dependencies.next, version);
+  assert.equal(require('next/package.json').version, version);
+  const next = lock.packages['node_modules/next'];
+  assert.equal(next.version, version);
+  assert.equal(next.dependencies['@next/env'], version);
+  const swc = Object.entries(next.optionalDependencies).filter(([name]) => name.startsWith('@next/swc-'));
+  assert.ok(swc.length > 0);
+  for (const name of ['next', '@next/env', ...swc.map(([name]) => name)]) {
+    const row = lock.packages['node_modules/' + name];
+    assert.equal(row.version, version, name);
+    assert.match(row.integrity, /^sha512-/, name);
+    assert.ok(row.resolved.startsWith('https://registry.npmjs.org/'), name);
+  }
+  for (const [name, range] of swc) assert.equal(range, version, name);
 });
