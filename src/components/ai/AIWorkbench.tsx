@@ -12,7 +12,7 @@ const purposes:Record<string,{name:string;purpose:string;starter:string}>={
  '/post-po':{name:'Post-PO Forms',purpose:'post_po',starter:'Periksa kelengkapan field registrasi dan project berdasarkan PO/SOW anonim berikut: '},
  '/tender':{name:'Tender',purpose:'tender',starter:'Analisis peluang tender, gap administrasi dan rekomendasi bid/no-bid dari data anonim berikut: '},
 };
-export function AIWorkbench(){
+export function AIWorkbench({contextOnly=false}:{contextOnly?:boolean}={}){
  const pathname=usePathname();
  const mode=purposes[pathname]||{name:'RTICORE Workspace',purpose:'analysis',starter:'Analisis permintaan kerja RTI berikut: '};
  const [open,setOpen]=useState(false),[providers,setProviders]=useState<Provider[]>([]);
@@ -40,8 +40,9 @@ export function AIWorkbench(){
   }catch(e){setError(e instanceof Error?e.message:'AI tidak tersedia');}
   finally{setBusy(false);}
  };
- return <div className="no-print mb-4 flex justify-end lg:mb-0">
-  {pathname!=='/settings/ai'&&<button type="button" onClick={()=>setOpen(true)}
+ if(contextOnly&&!open)return null;
+ return <div className={contextOnly?"no-print":"no-print mb-4 flex justify-end lg:mb-0"}>
+  {!contextOnly&&pathname!=='/settings/ai'&&<button type="button" onClick={()=>setOpen(true)}
    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-900 focus-visible:outline-2 focus-visible:outline-indigo-500 lg:fixed lg:bottom-6 lg:right-6 lg:z-40 lg:rounded-full lg:shadow-xl"
    aria-label="Buka opsi AI untuk drafting dan analisis" title="AI Draft / Analisis">
    <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true"/><span>AI Draft / Analisis</span>
