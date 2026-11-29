@@ -20,3 +20,13 @@ export async function requireActiveNativeSession(token:string, config:{issuer:st
  const data=await res.json();
  if(!data||typeof data!=='object'||Array.isArray(data)||data.active!==true||data.sub!==subject)throw new Error('Session revoked or invalid');
 }
+
+/** Route-level CSRF check. Managed Hostinger can expose an internal request URL.
+ * The operator-configured public origin is authoritative; never trust forwarded headers.
+ * Preserve existing local route behavior outside the native Hostinger runtime.
+ */
+export function mutationRequestOriginAllowed(request:Request, env:Record<string,string|undefined>=process.env):boolean {
+ if(env.RTICORE_RUNTIME==='hostinger')return nativeRequestOriginAllowed(request,env.RTICORE_PUBLIC_ORIGIN||'');
+ const origin=request.headers.get('origin');
+ return !origin||origin===new URL(request.url).origin;
+}

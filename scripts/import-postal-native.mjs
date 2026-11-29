@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 export const version='33d362f827030606ab15a4f29a42c22c2eba3c7b';
+export const verifiedSourceSHA256='5e43dfa7dccf0b183c1c1b7a84d70cbd2462024f159b2f460a794bd2114ce44f';
 export const source='https://raw.githubusercontent.com/mrayhanfadil/kodepos-id/'+version+'/kodepos_parsed.csv';
 export function parsePostalCSV(csv){
 // RFC4180-style parser: quoted commas, escaped quotes and embedded newlines.
@@ -52,8 +53,10 @@ export async function main(){
  const bytes=Buffer.from(await response.arrayBuffer());
  if(bytes.length>20000000)throw Error('Unexpected dataset size');
  const checksum=createHash('sha256').update(bytes).digest('hex');
+ if(checksum!==verifiedSourceSHA256)throw Error('Pinned postal dataset SHA-256 mismatch');
  const rows=parsePostalCSV(bytes.toString('utf8'));
  const counts={rows:rows.length,provinces:new Set(rows.map(r=>r[2])).size,postalCodes:new Set(rows.map(r=>r[1])).size};
+ if(counts.rows!==83712||counts.postalCodes!==10668)throw Error('Pinned postal dataset coverage mismatch');
  if(!rows.some(r=>r[1]==='40111'&&r[8].toLowerCase()==='braga'))throw Error('40111 regression missing');
  console.log(JSON.stringify({source,checksum,...counts,mode:apply?'staging':'validate-only'}));
  if(!apply)return;
@@ -62,9 +65,10 @@ export async function main(){
  const expectedDb=process.env.RTICORE_STAGING_EXPECTED_DATABASE;
  if(!url||!expectedHost||!expectedDb||process.env.RTICORE_POSTAL_SOURCE_SHA256!==checksum||process.env.RTICORE_POSTAL_IMPORT_SCOPE!=='staging')throw Error('Explicit staging target and verified dataset checksum required');
  const u=new URL(url);
- if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname!==expectedHost||decodeURIComponent(u.pathname.slice(1))!==expectedDb||u.searchParams.get('sslmode')!=='verify-full')throw Error('Staging target mismatch or TLS verification missing');
+ if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname!==expectedHost||decodeURIComponent(u.pathname.slice(1))!==expectedDb||u.searchParams.getAll('sslmode').length!==1||u.searchParams.get('sslmode')!=='verify-full'||[...u.searchParams.keys()].some(k=>k!=='sslmode')||u.hash||process.env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw Error('Staging target mismatch or TLS verification missing');
+ u.search='';
  const {Client}=await import('pg');
- const db=new Client({connectionString:url,ssl:{rejectUnauthorized:true}});
+ const db=new Client({connectionString:u.toString(),ssl:{rejectUnauthorized:true}});
  const cols=['region_code','postal_code','province_code','province_name','regency_code','regency_name','district_code','district_name','village_name','village_kind','source_version'];
  await db.connect();
  try{
@@ -92,4 +96,4 @@ export async function main(){
   console.log(JSON.stringify({result:'staging-import-committed',...counts,checksum}));
  }catch(e){await db.query('ROLLBACK');throw e;}finally{await db.end();}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Postal import failed:',e.message);process.exitCode=1;});
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Postal import failed closed; inspect privately. No success receipt issued.');process.exitCode=1;});

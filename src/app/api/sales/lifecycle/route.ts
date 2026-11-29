@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {requireVaultDocument,vaultError} from '@/lib/document-vault';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT,safeID,dateValid,requiredForStage,type SalesStage} from '@/lib/sales-workflow';
@@ -30,7 +31,7 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  const {db,role,email}=a.identity;if(!allowed.includes(role))return deny('Role tidak diizinkan',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return deny('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return deny('Origin ditolak',403);
  let p:Record<string,unknown>;
  try{const raw=await req.text();if(raw.length>16000)return deny('Payload terlalu besar',413);p=JSON.parse(raw);if(!p||typeof p!=='object'||Array.isArray(p))return deny('JSON harus object');}catch{return deny('JSON tidak valid');}
  const id=str(p.opportunity_id),action=str(p.action),notes=str(p.notes);

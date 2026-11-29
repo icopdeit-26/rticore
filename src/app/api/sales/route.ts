@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {requireVaultDocument,authenticateWonOriginals,vaultError} from '@/lib/document-vault';
 import { NextResponse } from 'next/server';
 import { authorizeBoQ, privateHeaders, type D1DB } from '@/lib/boq-auth';
@@ -19,7 +20,7 @@ export const dynamic='force-dynamic';
 const answer=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:privateHeaders});
 const fail=(message:string,status=400)=>answer({success:false,message},status);
 const allowed=(role:string,roles:string[])=>roles.includes(role);
-const ownOrigin=(req:Request)=>!req.headers.get('origin')||req.headers.get('origin')===new URL(req.url).origin;
+const ownOrigin=(req:Request)=>mutationRequestOriginAllowed(req);
 type AcctRow={id:string;legal_name:string;customer_number:string|null;data_json:string;created_at:string;created_by:string|null};
 type DealRow=FlowDeal & {id:string;company_id:string;title:string;stage:string;estimated_value_idr:number;data_json:string;created_at:string;created_by:string|null};
 type BoQRow={id:string;opportunity_id:string|null;status:string;quotation_number:string;version:number;customer_name:string;project_name:string;line_items_json:string;vat_rate:number};
