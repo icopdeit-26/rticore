@@ -135,7 +135,13 @@ test('Finance workspace guide renders only for the effective Finance role',()=>{
  const source=fs.readFileSync(path.resolve(__dirname,'../src/components/sales/FinanceWorkspaceGuide.tsx'),'utf8');
  const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
  const mod={exports:{}};
- const componentRequire=(id)=>id==='next/link'?function TestLink({children,...props}){return React.createElement('a',props,children);}:require(id);
+ // Icons are decorative; isolate the role/render contract from lucide's CJS/ESM packaging.
+ const icons=Object.fromEntries(['WalletCards','Calculator','ShieldCheck','Landmark','Receipt','TrendingUp','ChevronDown','ArrowUpRight'].map(name=>[name,function TestIcon(props){return React.createElement('svg',{'aria-hidden':props['aria-hidden'],className:props.className,'data-test-icon':name});}]));
+ const componentRequire=(id)=>{
+  if(id==='next/link')return function TestLink({children,...props}){return React.createElement('a',props,children);};
+  if(id==='lucide-react')return icons;
+  return require(id);
+ };
  new Function('require','module','exports',compiled)(componentRequire,mod,mod.exports);
  const Guide=mod.exports.FinanceWorkspaceGuide;
  const render=(role,defaultOpen)=>renderToStaticMarkup(React.createElement(Guide,{role,defaultOpen,currentStation:'Executive Dashboard'}));
@@ -144,4 +150,6 @@ test('Finance workspace guide renders only for the effective Finance role',()=>{
  }
  assert.match(render('finance',false),/Finance, Accounting &amp; Commercial Control Desk/);
  assert.match(render('finance',true),/Executive Dashboard/);
+ assert.match(render('finance',true),/href="\/sales\/executive"/);
+ assert.match(render('finance',true),/data-test-icon="WalletCards"/);
 });
