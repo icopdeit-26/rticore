@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {NextResponse} from 'next/server';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {roles,type BoQRole} from '@/lib/boq-domain';
@@ -20,7 +21,7 @@ export async function POST(req:Request){
   const actor=auth.identity;
   if(actor.role!=='admin')return reply({success:false,message:'Hanya Admin aktif yang dapat menggunakan mode uji role.'},403);
   const origin=req.headers.get('origin');
-  if(!origin||origin!==new URL(req.url).origin||!['same-origin','none'].includes(req.headers.get('sec-fetch-site')||'same-origin'))
+  if(!origin||!mutationRequestOriginAllowed(req)||!['same-origin','none'].includes(req.headers.get('sec-fetch-site')||'same-origin'))
     return reply({success:false,message:'Permintaan harus berasal dari aplikasi yang sama.'},403);
 
   let body:Record<string,unknown>;
