@@ -1,6 +1,6 @@
 {
   "source": "d9219ab257843cb21f2714b6937a8b1263a7fbae",
-  "baseline": "4c5bb9f33039becd19e010c7b4eb15b3c3378b7c",
+  "baseline": "80cee820c33acf36c542ae40d8f930989758703d",
   "scope": "All 155 changed paths from PR #1 at pinned source HEAD; refreshed from verified original and candidate trees, including same-commit target updates. Classification is not semantic closure or independent acceptance.",
   "files": [
     {
@@ -642,7 +642,7 @@
     {
       "path": "src/app/api/psa/timesheets/route.ts",
       "source": "cabde80e64a44b27ddde260f304947ec27af0bf0",
-      "target": "2fdf76778c9d901dc811629f6c02340defc31bc4",
+      "target": "329c4d7bdf0d9f26c34cdd3df4af9f02fb494094",
       "disposition": "semantic-review"
     },
     {
@@ -744,7 +744,7 @@
     {
       "path": "src/lib/enterprise-pricing-engine.ts",
       "source": "e0dfedead197d957eec4355272283adabb405693",
-      "target": "e4fea38069b8cc6700e7a4deb5e4ad8c2f6a8a91",
+      "target": "951c81845caf79f02cd4f4df527e658506e90823",
       "disposition": "semantic-review"
     },
     {

@@ -540,6 +540,13 @@ const LEVEL_RANK: Record<PricingApprovalLevel, number> = {
 };
 
 export function evaluatePricingApprovalPolicy(p: ApprovalPolicyInput): { level: PricingApprovalLevel; reasons: string[] } {
+  assertNonNegInt(p.contractValueCents, 'contractValueCents');
+  assertRangeInt(p.discountBps, 0, 10000, 'discountBps');
+  if (!Number.isSafeInteger(p.fullyLoadedMarginBps) || p.fullyLoadedMarginBps > 10000) throw Error('Invalid fully loaded margin');
+  assertRangeInt(p.minAcceptableMarginBps, 0, 10000, 'minAcceptableMarginBps');
+  if (p.paymentTermDays !== undefined) assertNonNegInt(p.paymentTermDays, 'paymentTermDays');
+  for (const value of [p.belowMinimumPrice,p.negativeMarginBlocked]) if (typeof value !== 'boolean') throw Error('Invalid approval policy flag');
+  for (const value of [p.isStrategicCustomer,p.creditRiskHigh,p.exceptionalTerms]) if (value !== undefined && typeof value !== 'boolean') throw Error('Invalid approval policy flag');
   let level: PricingApprovalLevel = 'none';
   const reasons: string[] = [];
   const bump = (next: PricingApprovalLevel, reason: string) => {

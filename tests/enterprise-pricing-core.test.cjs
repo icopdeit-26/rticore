@@ -264,3 +264,9 @@ test('historical benchmark rejects invalid denominators, overflow and malformed 
  assert.throws(()=>engine.computeHistoricalEffortRecommendation(NaN,[]));
  assert.equal(engine.computeHistoricalEffortRecommendation(100,Array(30).fill({...sample,actualMandaysTenths:10000})).recommendedMandaysTenths,140);
 });
+test('pricing approval rejects malformed financial metrics and policy flags instead of returning no approval',()=>{
+ const p={contractValueCents:10000,discountBps:0,fullyLoadedMarginBps:3500,minAcceptableMarginBps:2000,belowMinimumPrice:false,negativeMarginBlocked:false};
+ assert.equal(engine.evaluatePricingApprovalPolicy(p).level,'none');
+ for(const patch of [{contractValueCents:NaN},{contractValueCents:-1},{discountBps:Infinity},{discountBps:-1},{fullyLoadedMarginBps:NaN},{fullyLoadedMarginBps:10001},{minAcceptableMarginBps:NaN},{paymentTermDays:-1},{paymentTermDays:1.5},{belowMinimumPrice:undefined},{negativeMarginBlocked:'false'},{creditRiskHigh:'false'}])assert.throws(()=>engine.evaluatePricingApprovalPolicy({...p,...patch}));
+ assert.equal(engine.evaluatePricingApprovalPolicy({...p,fullyLoadedMarginBps:-100}).level,'director');
+});

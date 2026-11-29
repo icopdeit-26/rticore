@@ -3,7 +3,7 @@ import { getLocalPostgresDB } from '@/lib/postgres-db';
 import { camsDatabaseMode } from '@/lib/cams-runtime-boundary';
 import { TENANT } from '@/lib/sales-workflow';
 import { readBoundedJSON, RequestBodyError } from '@/lib/bounded-json';
-import { DockingError, journalEnvelope,envelopeHash,minorUnits,validToken,lineSignature,independentPostingEvidence,serviceRequestContextAllowed } from '@/lib/cams-journal-contract';
+import { DockingError, journalEnvelope,envelopeHash,minorUnits,validToken,lineSignature,independentPostingEvidence,serviceRequestContextAllowed,validJournalIdempotencyKey } from '@/lib/cams-journal-contract';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type MappedLine={accountId:string;debit:string;credit:string;costCenterId?:string|null};
@@ -43,7 +43,7 @@ export async function POST(req:Request){
    if(line.costCenterId!==null){
     const target=Object.prototype.hasOwnProperty.call(costMap,line.costCenterId)?costMap[line.costCenterId]:undefined;
     if(typeof target!=='string'||!target)throw new DockingError('COST_CENTER_MAPPING_REQUIRED',409);
-    const cc=await db.prepare("WITH RECURSIVE scope AS (SELECT id,parent_id,kind,active FROM rticore_erp_org_units WHERE tenant_id=? AND id=? UNION SELECT u.id,u.parent_id,u.kind,u.active FROM rticore_erp_org_units u JOIN scope s ON u.parent_id=s.id WHERE u.tenant_id=? AND u.active=1) SELECT id FROM scope WHERE id=? AND kind='legal_entity' AND active=1 AND EXISTS(SELECT 1 FROM scope WHERE id=? AND kind='cost_center' AND active=1)").bind(TENANT,entity,TENANT,entity,target).first();
+    const cc=await db.prepare("WITH RECURSIVE scope AS (SELECT id,parent_id,kind,active FROM rticore_erp_org_units WHERE tenant_id=? AND id=? UNION SELECT u.id,u.parent_id,u.kind,u.active FROM rticore_erp_org_units u JOIN scope s ON u.parent_id=s.id WHERE u.tenant_id=? AND u.active=1 AND u.kind<>'legal_entity') SELECT id FROM scope WHERE id=? AND kind='legal_entity' AND active=1 AND EXISTS(SELECT 1 FROM scope WHERE id=? AND kind='cost_center' AND active=1)").bind(TENANT,entity,TENANT,entity,target).first();
     if(!cc)throw new DockingError('COST_CENTER_SCOPE_INVALID',409);
     costCenterId=target;
    }
@@ -71,7 +71,7 @@ async function currentReceipt(db:ReturnType<typeof getLocalPostgresDB>,r:Receipt
  return receipt(r,matches?'reconciled':'mismatch',j.id);
 }
 export async function GET(req:Request){
- try{const {db,source,entity}=context(req);const params=new URL(req.url).searchParams,key=params.get('idempotencyKey');if(params.getAll('idempotencyKey').length!==1||[...params.keys()].some(k=>k!=='idempotencyKey')||!key||!/^OUTBOX-JRN-[0-9a-f-]{36}$/i.test(key))throw new DockingError('INVALID_IDEMPOTENCY');
+ try{const {db,source,entity}=context(req);const params=new URL(req.url).searchParams,key=params.get('idempotencyKey');if(params.getAll('idempotencyKey').length!==1||[...params.keys()].some(k=>k!=='idempotencyKey')||!key||!validJournalIdempotencyKey(key))throw new DockingError('INVALID_IDEMPOTENCY');
  const r=await load(db,key);if(!r||r.source_tenant_id!==source||r.legal_entity_id!==entity)throw new DockingError('RECEIPT_NOT_FOUND',404);
  return reply(await currentReceipt(db,r));
  }catch(e){return err(e);}

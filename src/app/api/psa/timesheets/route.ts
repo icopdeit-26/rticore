@@ -12,6 +12,15 @@ export const dynamic='force-dynamic';
 const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:privateHeaders});
 const fail=(message:string,status=422)=>reply({success:false,message},status);
 const reviewers=['finance','approver'];
+// Native Finance access is entity-bound; legacy isolated fixtures retain their original scope.
+const native=()=>process.env.RTICORE_RUNTIME==='hostinger';
+const financeProjectScope=(write:boolean)=>`EXISTS(SELECT 1 FROM rticore_erp_project_scopes ps
+ JOIN rticore_erp_org_units u ON u.tenant_id=ps.tenant_id AND u.id=ps.legal_entity_id AND u.kind='legal_entity' AND u.active=1
+ JOIN rticore_finance_role_assignments fa ON fa.tenant_id=ps.tenant_id AND fa.legal_entity_id=ps.legal_entity_id
+ WHERE ps.tenant_id=p.tenant_id AND ps.project_id=p.id AND ps.status='approved'
+ AND lower(fa.email)=lower(?) AND fa.status='approved' AND fa.business_unit_id IS NULL AND fa.department_id IS NULL
+ AND rticore_fg_actor_role(ps.tenant_id,ps.legal_entity_id,?)=?
+ AND ${write?'fa.can_approve=1':'(fa.can_make=1 OR fa.can_check=1 OR fa.can_approve=1 OR fa.can_post=1)'})`;
 // project_manager: sees/reviews entries only on projects where it is the assigned PM; never cost snapshots.
 // offense_member: own entries on allocated Offensive Security projects only.
 // offense_lead: additionally sees and reviews the team's entries on those projects (never its own, never cost).
@@ -27,15 +36,17 @@ const error=(e:unknown)=>/CONFLICT|constraint|IMMUTABLE|FOREIGN KEY|FINANCE_SCOP
 type Row={id:string;tenant_id:string;project_id:string;person_id:string;allocation_id:string;work_date:string;minutes:number;billable:number;description:string;status:string;version:number;created_by:string;reviewed_by:string|null;review_notes:string|null;cost_snapshot_cents:number};
 export async function GET(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
- const {db,email,role}=a.identity;if(!roles.includes(role))return fail('Akses timesheet ditolak',403);
+ const {db,email,role}=a.identity;if(!roles.includes(role)||(native()&&a.identity.rolePreview))return fail('Akses timesheet ditolak',403);
  try{
   const u=new URL(req.url),id=u.searchParams.get('project_id');
+  if(u.searchParams.getAll('project_id').length>1||[...u.searchParams.keys()].some(k=>k!=='project_id')||(id!==null&&!safeID(id)))return fail('Scope proyek tidak valid');
   const privileged=reviewers.includes(role),pm=role==='project_manager',offense=isOffenseRole(role),governance=isGovernanceRole(role),itdev=isITDevRole(role),lead=role==='offense_lead'||role==='governance_leader'||role==='itdev_leader';
   const allocated='EXISTS(SELECT 1 FROM rticore_resource_allocations x JOIN rticore_resource_people r ON r.id=x.person_id AND r.tenant_id=x.tenant_id WHERE x.tenant_id=p.tenant_id AND x.opportunity_id=p.opportunity_id AND x.status=\'active\' AND r.active=1 AND lower(r.email)=?)';
-  const scope=privileged?'1=1':pm?PM_SCOPE+' OR '+allocated:offense?OFFENSE_PROJECT_SCOPE():governance?GOVERNANCE_PROJECT_SCOPE():itdev?ITDEV_PROJECT_SCOPE():allocated;
-  const scopeArgs=privileged?[]:pm?[email,email]:offense?offenseScopeArgs(email):governance?governanceScopeArgs(email):itdev?itdevScopeArgs(email):[email];
+  const scope=privileged?(native()?financeProjectScope(false):'1=1'):pm?PM_SCOPE+' OR '+allocated:offense?OFFENSE_PROJECT_SCOPE():governance?GOVERNANCE_PROJECT_SCOPE():itdev?ITDEV_PROJECT_SCOPE():allocated;
+  const scopeArgs=privileged?(native()?[email,email,role]:[]):pm?[email,email]:offense?offenseScopeArgs(email):governance?governanceScopeArgs(email):itdev?itdevScopeArgs(email):[email];
   const projects=await db.prepare(`SELECT p.id,p.title,p.status,p.start_date,p.end_date,lower(coalesce(p.pm_email,''))=? AS managed FROM rticore_delivery_projects p
    WHERE p.tenant_id=? AND (${scope}) ORDER BY p.created_at DESC LIMIT 100`).bind(email,TENANT,...scopeArgs).all<{id:string;managed:number|boolean}>();
+  if(!projects.success)return fail('Register proyek tidak tersedia',503);
   // A PM reviews its own project's team; other allocated projects behave like a team member.
   // An Offense Team Leader reviews the team on every Offensive project it is allocated to.
   const managed=(pid:string)=>pm&&projects.results.some(p=>p.id===pid&&!!Number(p.managed));
@@ -47,12 +58,13 @@ export async function GET(req:Request){
    db.prepare(`SELECT t.id,t.project_id,t.work_date,t.minutes,t.billable,t.description,t.status,t.version,t.created_by,t.reviewed_by,t.review_notes,${privileged?'t.cost_snapshot_cents':'0 AS cost_snapshot_cents'} FROM rticore_project_timesheets t WHERE t.tenant_id=? AND t.project_id=? ${seesAll?'':'AND lower(t.created_by)=?'} ORDER BY t.work_date DESC,t.created_at DESC LIMIT 500`).bind(TENANT,id,...(seesAll?[]:[email])).all<Row>(),
    db.prepare("SELECT x.id,x.allocation_month,x.person_days,r.display_name FROM rticore_resource_allocations x JOIN rticore_resource_people r ON r.id=x.person_id AND r.tenant_id=x.tenant_id JOIN rticore_delivery_projects p ON p.opportunity_id=x.opportunity_id AND p.tenant_id=x.tenant_id WHERE p.tenant_id=? AND p.id=? AND x.status='active' AND lower(r.email)=? ORDER BY x.allocation_month").bind(TENANT,id,email).all()
   ]);
+  if(!entries.success||!allocations.success)return fail('Register timesheet tidak tersedia',503);
   return reply({success:true,role,reviewer:seesAll,lead_projects:leadProjects,pm_projects:pm?projects.results.filter(p=>!!Number(p.managed)).map(p=>p.id):[],projects:projects.results,items:entries.results,allocations:allocations.results});
  }catch(e){return error(e);}
 }
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
- const {db,email,role}=a.identity;if(!roles.includes(role))return fail('Akses timesheet ditolak',403);
+ const {db,email,role}=a.identity;if(!roles.includes(role)||(native()&&a.identity.rolePreview))return fail('Akses timesheet ditolak',403);
  if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return fail('Origin ditolak',403);
  let v:Record<string,unknown>;try{v=await readBoundedJSON(req,5000);}catch(e){return fail(e instanceof Error?e.message:'JSON tidak valid',e instanceof RequestBodyError?e.status:400);}
  try{
@@ -74,6 +86,7 @@ export async function POST(req:Request){
    if(!safeID(v.id)||!Number.isInteger(v.version)||typeof v.approve!=='boolean'||typeof v.notes!=='string'||v.notes.trim().length<12||v.notes.length>1000)return fail('ID, versi, keputusan dan alasan review wajib valid');
    const row=await db.prepare('SELECT * FROM rticore_project_timesheets WHERE tenant_id=? AND id=?').bind(TENANT,v.id).first<Row>();
    if(!row)return fail('Timesheet tidak ditemukan',404);
+   if(native()&&reviewers.includes(role)&&!await db.prepare('SELECT p.id FROM rticore_delivery_projects p WHERE p.tenant_id=? AND p.id=? AND '+financeProjectScope(true)).bind(TENANT,row.project_id,email,email,role).first())return fail('Finance approval di luar legal entity atau kewenangan',403);
    if(role==='project_manager'&&!await db.prepare('SELECT id FROM rticore_delivery_projects p WHERE p.tenant_id=? AND p.id=? AND '+PM_SCOPE).bind(TENANT,row.project_id,email).first())
     return fail('PM hanya mereview timesheet tim pada proyek yang ditugaskan kepadanya',403);
    if(role==='offense_lead'&&!await offenseOnProjectId(db,email,row.project_id))
@@ -91,7 +104,7 @@ export async function POST(req:Request){
     governance_leader:{sql:GOVERNANCE_PROJECT_SCOPE(),args:governanceScopeArgs(email)},
     itdev_leader:{sql:ITDEV_PROJECT_SCOPE(),args:itdevScopeArgs(email)},
    };
-   const scope=scopeByRole[role as keyof typeof scopeByRole];
+   const scope=native()&&reviewers.includes(role)?{sql:financeProjectScope(true),args:[email,email,role]}:scopeByRole[role as keyof typeof scopeByRole];
    const projectGuard=scope?` AND EXISTS(SELECT 1 FROM rticore_delivery_projects p
     WHERE p.tenant_id=t.tenant_id AND p.id=t.project_id AND (${scope.sql}))`:'';
    const entity=v.approve?await operationalFinanceScope(db,row.project_id):null;

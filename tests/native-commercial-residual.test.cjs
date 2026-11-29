@@ -325,3 +325,15 @@ test('Finance outbox rejects non-object serialized payloads before preparing SQL
  assert.equal(calls,1);
  assert.equal(await exp.verifyFinancePayload(result.stmt[7],result.stmt[8]),true);
 });
+
+test('native PSA denies role preview and requires legal entity Finance scope before review',async()=>{
+ const code=ts.transpileModule(fs.readFileSync('src/app/api/psa/timesheets/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const exp={},queries=[];let preview=true;const body={action:'review',id:'ts-a',version:1,approve:true,notes:'Independent approval evidence'};
+ const db={prepare:sql=>({bind:(...args)=>{queries.push({sql,args});return {first:async()=>sql.includes('FROM rticore_project_timesheets')?{project_id:'p-a',created_by:'maker@example.invalid',status:'submitted',version:1,cost_snapshot_cents:100}:null,all:async()=>({success:true,results:[]})};}})};
+ vm.runInNewContext(code,{exports:exp,URL,Response,process:{env:{RTICORE_RUNTIME:'hostinger'}},require:n=>{if(n==='@/lib/boq-auth')return {privateHeaders:{},authorizeBoQ:async()=>({ok:true,identity:{db,email:'finance@example.invalid',role:'finance',rolePreview:preview}})};if(n==='@/lib/bounded-json')return {readBoundedJSON:async()=>body,RequestBodyError:Error};if(n==='@/lib/sales-workflow')return {TENANT:'test',safeID:x=>typeof x==='string'&&x.length>0};if(n==='@/lib/offense-team'||n==='@/lib/governance-team'||n==='@/lib/itdev-team')return {isOffenseRole:()=>false,isGovernanceRole:()=>false,isITDevRole:()=>false};if(n==='@/lib/sales-transactions')return {atomicSales:async()=>assert.fail('unauthorized write')};return {};}});
+ const req={url:'https://example.invalid/api/psa/timesheets',headers:new Headers()};
+ assert.equal((await exp.GET(req)).status,403);assert.equal((await exp.POST(req)).status,403);assert.equal(queries.length,0);
+ preview=false;assert.equal((await exp.GET({...req,url:req.url+'?project_id=a&project_id=b'})).status,422);assert.equal(queries.length,0);
+ assert.equal((await exp.GET(req)).status,200);assert.match(queries[0].sql,/fa.legal_entity_id=ps.legal_entity_id/);assert.match(queries[0].sql,/rticore_fg_actor_role/);
+ assert.equal((await exp.POST(req)).status,403);assert.match(queries.at(-1).sql,/fa.can_approve=1/);
+});
