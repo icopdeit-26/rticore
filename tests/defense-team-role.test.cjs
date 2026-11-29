@@ -52,8 +52,15 @@ test('Defense menus, landing page and API allow-list',()=>{
  assert.equal(defenseRouteAllowed('/api/boq','defense_leader'),false);
  assert.equal(defenseRouteAllowed('/api/reports','defense_member'),false);
  assert.equal(defenseRouteAllowed('/api/boq','sales'),true,'other roles untouched');
- for(const file of ['src/lib/boq-domain.ts','src/lib/boq-auth.ts','src/lib/sales-access.ts','scripts/rticore-local-setup.mjs','src/components/layout/Navbar.tsx'])
+ for(const file of ['src/lib/boq-domain.ts','src/lib/boq-auth.ts','src/lib/sales-access.ts','scripts/rticore-local-setup.mjs'])
   assert.match(read(file),/defense_leader/,file);
+ // The account menu renders the authenticated role dynamically, not a hardcoded role selector.
+ const nav=read('src/components/layout/Navbar.tsx');
+ assert.match(nav,/badge:\s*role\s*\|\|/);
+ assert.match(nav,/currentRoleInfo\.badge/);
+ assert.match(nav,/canOpenRoute\(role,'\/approvals'\)/);
+ assert.match(nav,/EnterpriseCommandPalette[^>]*role=\{role\}/);
+ assert.doesNotMatch(nav,/rticore-role-select|handleRoleSwitch|\/api\/sales\/role-switch/);
 });
 
 test('migration 0049: roles, ERP matrix cyber_ops only, cumulative CHECK and immutable assignments',()=>{

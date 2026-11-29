@@ -97,7 +97,7 @@ test('Non-Admin, unsafe origins, invalid roles and failed audit cannot switch',a
   assert.equal((await failed.mod.POST(request({role:'viewer'}))).status,503);
 });
 
-test('Role switch is enforced at server authorizer, not merely client navigation',()=>{
+test('Role preview API remains server-authorized; account menu has no role switch control',()=>{
   const auth=fs.readFileSync('src/lib/boq-auth.ts','utf8');
   const route=fs.readFileSync('src/app/api/sales/identity/route.ts','utf8');
   const nav=fs.readFileSync('src/components/layout/Navbar.tsx','utf8');
@@ -105,9 +105,9 @@ test('Role switch is enforced at server authorizer, not merely client navigation
   assert.match(auth,/accessRestricted\(db,path,role\)/);
   assert.match(auth,/path!=='\/api\/sales\/identity'/);
   assert.match(route,/assignedRole:auth.identity.assignedRole/);
-  assert.match(nav,/assignedRole==='admin'/);
-  assert.match(nav,/Ganti Role \/ Mode Uji/);
-  assert.match(nav,/handleRoleSwitch\('admin'\)/);
-  assert.match(nav,/fetch\('\/api\/sales\/role-switch'/);
+  assert.doesNotMatch(nav,/Ganti Role \/ Mode Uji|rticore-role-select|handleRoleSwitch|\/api\/sales\/role-switch/);
+  assert.match(nav,/Halaman login RTICORE/);
+  assert.match(nav,/label="Keluar \/ Logout"/);
+  assert.match(nav,/currentRoleInfo\.badge/);
   assert.doesNotMatch(nav,/document\.cookie\s*=/);
 });

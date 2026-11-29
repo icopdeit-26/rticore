@@ -1,6 +1,6 @@
 {
   "source": "d9219ab257843cb21f2714b6937a8b1263a7fbae",
-  "baseline": "80cee820c33acf36c542ae40d8f930989758703d",
+  "baseline": "47e591e3a40710cd5137bad64da32f298e615952",
   "scope": "All 155 changed paths from PR #1 at pinned source HEAD; refreshed from verified original and candidate trees, including same-commit target updates. Classification is not semantic closure or independent acceptance.",
   "files": [
     {
@@ -456,7 +456,7 @@
     {
       "path": "next.config.mjs",
       "source": "a9b174816fed57864599d16736a24db907398389",
-      "target": "5f5603284d0d12723e30ba02f28aa240f03f0da0",
+      "target": "ad5c6f6886f554a9e50b630ba90053d71e54ebee",
       "disposition": "semantic-review"
     },
     {
@@ -726,7 +726,7 @@
     {
       "path": "src/components/layout/Navbar.tsx",
       "source": "6b5b1bbc7b2b7aac400052a72b1fd33780b58556",
-      "target": "8034aaf2b8e0037c3e9c5f463e1eed14e2ced143",
+      "target": "a3c78b9201ccb8cd723634ed49139a6608539373",
       "disposition": "semantic-review"
     },
     {
