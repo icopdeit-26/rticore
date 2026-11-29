@@ -1,7 +1,7 @@
 {
   "source": "d9219ab257843cb21f2714b6937a8b1263a7fbae",
-  "baseline": "47e591e3a40710cd5137bad64da32f298e615952",
-  "scope": "All 155 changed paths from PR #1 at pinned source HEAD; refreshed from verified original and candidate trees, including same-commit target updates. Classification is not semantic closure or independent acceptance.",
+  "baseline": "1afa0cde4c654a2e346952a1156f692b0f308b32",
+  "scope": "Historical PR1 source inventory and current integration targets; blob identity is not independent semantic or native-port certification.",
   "files": [
     {
       "path": ".gitattributes",
@@ -24,7 +24,7 @@
     {
       "path": ".github/workflows/hostinger-node22-build.yml",
       "source": "a79847177ba73ec9022b958810320fe992ac5808",
-      "target": "b1021283427a13546d419b66260a036495c9bb56",
+      "target": "6dcb67f4ee60f65bafc5e01b2d9b14c0f2b07878",
       "disposition": "semantic-review"
     },
     {
@@ -462,7 +462,7 @@
     {
       "path": "package.json",
       "source": "0e4c4c1610bc3b71adff4e684de39aafc984aa0e",
-      "target": "2febb34e64c83f14bee721e2175778388bc8de4d",
+      "target": "c4861da0de1c4f7e9544f4bc825dccaa9908d6b7",
       "disposition": "semantic-review"
     },
     {
@@ -480,7 +480,7 @@
     {
       "path": "scripts/finance-historical-reconciliation.mjs",
       "source": "e07502bddce9d6513a8666a9ffb7c1ed9aa31272",
-      "target": "4d17e35590d7b9b5d15fc024de3e3c0841c7aa54",
+      "target": "9b45a16bcdedd8383e5468294749f0dd22a0954e",
       "disposition": "semantic-review"
     },
     {
@@ -828,7 +828,7 @@
     {
       "path": "tests/finance-historical-reconciliation.test.mjs",
       "source": "5d3a3791caddac0bce203a1daaf20ab914814ea6",
-      "target": "39e8437123438f24c25d8f65218bc71b69a75d83",
+      "target": "f20ab7172fd778f5e163ebb3dafba910021f9573",
       "disposition": "semantic-review"
     },
     {

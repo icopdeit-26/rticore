@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {nativeMigrationManifest} from './native-migration-manifest.mjs';
 const git=(args)=>execFileSync('git',args,{encoding:'utf8',maxBuffer:32*1024*1024});
@@ -60,6 +61,15 @@ for(const [source,targets] of Object.entries(counterparts)){
  assert.ok(m.files.some(f=>f.path===source),'Unknown mapped source: '+source);
  for(const target of targets)assert.equal(tracked.get(target)?.type,'blob','Missing mapped counterpart: '+target);
 }
+// Produce a quantitative per-file source/target review aid, never a sign-off.
+function diffStat(path,current){
+ if(!sourceTree||!current)return null;
+ const result=spawnSync('git',['diff','--no-index','--numstat','--no-renames','--',resolve(args[1],path),resolve(path)],{encoding:'utf8',maxBuffer:1024*1024});
+ assert.ok(!result.error&&(result.status===0||result.status===1),'Source/target diff failed: '+path);
+ if(!result.stdout.trim())return {added:0,deleted:0};
+ const [added,deleted]=result.stdout.trim().split('\t');
+ return {added:added==='-'?null:Number(added),deleted:deleted==='-'?null:Number(deleted)};
+}
 const files=m.files.map(f=>{
  assert.match(f.source,valid);
  if(sourceTree){assert.equal(sourceTree.get(f.path)?.type,'blob','Source file missing: '+f.path);assert.equal(sourceTree.get(f.path)?.sha,f.source,'Original source blob mismatch: '+f.path);}
@@ -70,7 +80,7 @@ const files=m.files.map(f=>{
  if(f.disposition==='identical')assert.equal(sha,f.source,'Previously identical file drift: '+f.path);
  const status=sha===f.source?'source-identical':retired.includes(f.path)?'legacy-migration-excluded':f.disposition==='historical-reference'&&sha===null?'historical-reference':sha===null?'native-port-review-required':'semantic-review-required';
  const targetPaths=[...new Set([...(sha?[f.path]:[]),...(counterparts[f.path]||[])])];
- return {path:f.path,source_sha:f.source,source_blob_verified:sourceTree!==null,baseline_sha:f.target,current_sha:sha,status,changed_since_baseline:sha!==f.target,target_candidates:targetPaths.map(path=>({path,sha:tracked.get(path).sha})),mapping_status:sha===f.source?'identical':targetPaths.length?'candidate-not-certified':'unmapped-or-excluded'};
+ return {path:f.path,source_sha:f.source,source_blob_verified:sourceTree!==null,baseline_sha:f.target,current_sha:sha,status,changed_since_baseline:sha!==f.target,target_candidates:targetPaths.map(path=>({path,sha:tracked.get(path).sha})),diff_stat:diffStat(f.path,sha),independent_review_required:!['source-identical','historical-reference'].includes(status),mapping_status:sha===f.source?'identical':targetPaths.length?'candidate-not-certified':'unmapped-or-excluded'};
 });
 const migrations=nativeMigrationManifest();
 assert.equal(new Set(migrations.map(x=>x.path)).size,migrations.length,'Duplicate native migration path');
@@ -81,4 +91,4 @@ for(const source of retired){
  for(const target of counterparts[source])assert.ok(migrationPaths.has(target),'Legacy replacement not in reviewed native manifest: '+target);
 }
 const counts=Object.fromEntries([...new Set(files.map(f=>f.status))].map(s=>[s,files.filter(f=>f.status===s).length]));
-console.log(JSON.stringify({scope:'current-head source inventory; not semantic or functional certification',source_sha:m.source,inventory_baseline_sha:m.baseline,head_sha:head,source_tree_verified:sourceTree!==null,inventory:files.length,counts,native_migration_paths:migrations,unresolved:files.filter(f=>f.status.endsWith('review-required')).length,certified:false,files},null,2));
+console.log(JSON.stringify({scope:'current-head source inventory; not semantic or functional certification',source_sha:m.source,inventory_baseline_sha:m.baseline,head_sha:head,source_tree_verified:sourceTree!==null,inventory:files.length,counts,native_migration_paths:migrations,unresolved:files.filter(f=>f.independent_review_required).length,certified:false,files},null,2));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {classifyEvent,summarizeEvents,scanFlexGuardExceptionRegister,scanFlexGuardHistoricalEvidence,scanSettlementEvidence,scanFlexGuardAllocationControls} from '../scripts/finance-historical-reconciliation.mjs';
+import {classifyEvent,summarizeEvents,scanFlexGuardExceptionRegister,scanFlexGuardHistoricalEvidence,scanSettlementEvidence,scanFlexGuardAllocationControls,scanJournalIntegrity} from '../scripts/finance-historical-reconciliation.mjs';
 const payload='{"amount":42,"note":"uji integritas"}';
 const digest=createHash('sha256').update(payload).digest('hex');
 test('exact stored UTF-8 digest matches',()=>assert.equal(classifyEvent({payload_json:payload,payload_sha256:digest}),'digest_valid'));
@@ -78,5 +78,37 @@ test('PostgreSQL settlement scanner detects actor conflicts and blank processing
     ('t','e','not-posted','processed','2026-11-28','processor');
   `);
   assert.deepEqual(await scanSettlementEvidence(client),{processed_unposted_journal:'1',invalid_period_scope:'0',missing_posting_evidence:'6',missing_processing_evidence:'1'});
+ }finally{await client.query('ROLLBACK').catch(()=>{});await client.end();}
+});
+
+test('journal integrity explicitly counts orphan lines as invalid account scope',async()=>{
+ const expected={unbalanced_posted_journals:'0',invalid_account_scope:'2',invalid_journal_links:'0',processed_without_journal_review:'0',duplicate_event_keys:'0'};
+ const client={query:async sql=>{
+  assert.match(sql,/FROM public\.rticore_gl_lines l LEFT JOIN public\.rticore_gl_journals j ON j\.tenant_id=l\.tenant_id AND j\.id=l\.journal_id/);
+  assert.match(sql,/WHERE j\.id IS NULL OR a\.id IS NULL/);
+  return {rows:[expected]};
+ }};
+ assert.deepEqual(await scanJournalIntegrity(client),expected);
+});
+test('PostgreSQL journal integrity flags orphan and cross-entity account lines',{skip:!process.env.RTICORE_RECON_CI_URL},async()=>{
+ const url=new URL(process.env.RTICORE_RECON_CI_URL);
+ assert.equal(url.hostname,'127.0.0.1');
+ assert.equal(url.pathname,'/rticore_recon_ci');
+ const {default:pg}=await import('pg');
+ const client=new pg.Client({connectionString:url.toString()});
+ await client.connect();
+ try{
+  await client.query('BEGIN');
+  await client.query(`
+   CREATE TABLE public.rticore_gl_journals(tenant_id text,id text,legal_entity_id text,status text);
+   CREATE TABLE public.rticore_gl_lines(tenant_id text,id text,journal_id text,account_id text,debit_cents bigint,credit_cents bigint);
+   CREATE TABLE public.rticore_gl_accounts(tenant_id text,id text,legal_entity_id text);
+   CREATE TABLE public.rticore_finance_integration_events(tenant_id text,legal_entity_id text,resulting_journal_id text,status text,idempotency_key text);
+   INSERT INTO public.rticore_gl_journals VALUES ('t','j','e','draft');
+   INSERT INTO public.rticore_gl_accounts VALUES ('t','a','e'),('t','other','e2');
+   INSERT INTO public.rticore_gl_lines VALUES ('t','valid','j','a',1,0),('t','orphan','absent','a',1,0),('t','cross','j','other',1,0);
+  `);
+  const result=await scanJournalIntegrity(client);
+  assert.equal(result.invalid_account_scope,'2');
  }finally{await client.query('ROLLBACK').catch(()=>{});await client.end();}
 });
