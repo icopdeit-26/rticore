@@ -2,6 +2,7 @@
 
 import React,{useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
+import {AIWorkbench} from '@/components/ai/AIWorkbench';
 import {usePathname} from 'next/navigation';
 import {Navbar} from './Navbar';
 import {Sidebar} from './Sidebar';
@@ -101,6 +102,7 @@ export const AppShell:React.FC<AppShellProps> = ({children,nativeBusiness=false}
           {children}
         </main>
       </div>
+      {role&&<AIWorkbench contextOnly/>}
       {role&&<MobileNav role={role}/>}
     </div>
   );
