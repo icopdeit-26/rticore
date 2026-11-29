@@ -5,15 +5,15 @@ test('isolated PostgreSQL enrollment, concurrent TOTP replay, session revocation
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'business-iam-ci-')),schema='iam_'+randomBytes(8).toString('hex');
  const root=new Pool({connectionString:url,max:1});let pool;
  try{
- buildSync({entryPoints:['src/lib/business-iam.ts','src/lib/business-iam-crypto.ts'],bundle:true,platform:'node',format:'cjs',outdir:dir,logLevel:'silent'});
+ buildSync({entryPoints:['src/lib/business-iam.ts','src/lib/business-iam-crypto.ts','src/lib/admin-business-iam.ts'],bundle:true,platform:'node',format:'cjs',outdir:dir,logLevel:'silent'});
  const iam=require(path.join(dir,'business-iam.js')),crypto=require(path.join(dir,'business-iam-crypto.js'));
  process.env.RTICORE_IAM_ENCRYPTION_KEY=randomBytes(32).toString('base64');
  await root.query('CREATE SCHEMA '+schema);pool=new Pool({connectionString:url,max:4,options:'-c search_path='+schema});
- await pool.query('CREATE TABLE rticore_members(email text PRIMARY KEY,active bigint NOT NULL)');
+ await pool.query('CREATE TABLE rticore_members(email text PRIMARY KEY,active bigint NOT NULL,role text NOT NULL DEFAULT \'viewer\')');
  await pool.query(fs.readFileSync('deployment/hostinger/migrations/0062_business_iam.sql','utf8'));
  const db={prepare(sql){let i=0;sql=sql.replace(/\?/g,()=>'$'+(++i));const statement={bind(...args){return {async first(){return (await pool.query(sql,args)).rows[0]||null;},async run(){return {success:true,meta:{changes:(await pool.query(sql,args)).rowCount}};}};}};return statement;}};
  const email='qa@example.invalid',seed=randomBytes(20),invite=crypto.newToken(),password='synthetic long password 123';
- await pool.query('INSERT INTO rticore_members VALUES($1,1)',[email]);
+ await pool.query('INSERT INTO rticore_members(email,active) VALUES($1,1)',[email]);
  await pool.query("INSERT INTO rticore_iam_credentials(email,totp_cipher,invite_hash,invite_expires) VALUES($1,$2,$3,now()+interval '10 minutes')",[email,crypto.encryptSeed(seed,email),crypto.tokenHash(invite)]);
  assert.equal(await iam.enrollmentDetails(db,crypto.newToken()),null);
  assert.equal((await iam.enrollmentDetails(db,invite)).seed,crypto.base32(seed));
@@ -70,5 +70,23 @@ test('isolated PostgreSQL enrollment, concurrent TOTP replay, session revocation
  await pool.query("UPDATE rticore_iam_rate SET window_id=floor(extract(epoch from statement_timestamp())/900)::bigint-1 WHERE bucket=$1",[bucket]);
  assert.equal(await iam.rateAllowed(db,'test','identity'),true);
  assert.equal((await pool.query('SELECT attempts FROM rticore_iam_rate WHERE bucket=$1',[bucket])).rows[0].attempts,1);
+
+ // Admin lifecycle: exact production mutation SQL, actor session and audit.
+ const admin=require(path.join(dir,'admin-business-iam.js'));
+ await pool.query("CREATE TABLE rticore_audit_log(id text PRIMARY KEY,tenant_id text,action text,actor_email text,summary text)");
+ await pool.query("UPDATE rticore_members SET role='admin' WHERE email=$1",[email]);
+ const target='new@example.invalid';
+ await pool.query("INSERT INTO rticore_members(email,active) VALUES($1,1)",[target]);
+ const adminReq=oldRequest(newToken);
+ assert.equal(await admin.adminIamMutation(db,adminReq,email,email,'invite'),null);
+ assert.equal(await admin.adminIamMutation(db,oldRequest(crypto.newToken()),email,target,'invite'),null);
+ const issued=await admin.adminIamMutation(db,adminReq,email,target,'invite');assert.ok(issued.token);
+ const renewed=await admin.adminIamMutation(db,adminReq,email,target,'invite');assert.ok(renewed.token);
+ assert.equal(await iam.enrollmentDetails(db,issued.token),null);
+ assert.ok(await admin.adminIamMutation(db,adminReq,email,target,'cancel'));
+ assert.equal(await iam.enrollmentDetails(db,renewed.token),null);
+ assert.equal(await admin.adminIamStepUp(db,email,'incorrect password 123','000000'),false);
+ const audit=(await pool.query("SELECT actor_email,summary,action FROM rticore_audit_log ORDER BY action")).rows;
+ assert.equal(audit.length,3);assert.ok(audit.every(x=>x.actor_email===email&&x.summary===target));
  }finally{delete process.env.RTICORE_IAM_ENCRYPTION_KEY;await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();fs.rmSync(dir,{recursive:true,force:true});}
 });
