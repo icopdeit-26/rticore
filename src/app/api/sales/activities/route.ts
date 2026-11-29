@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {atomicSales,transactionError} from '@/lib/sales-transactions';
@@ -5,7 +6,7 @@ export const dynamic='force-dynamic';
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:privateHeaders});
 const error=(message:string,status=400)=>reply({success:false,message},status);
 const activityError=(e:unknown)=>/ACTIVITY_CALENDAR_CONFLICT/.test(String(e))?{status:409,message:'Jadwal kunjungan/meeting bertabrakan dengan aktivitas lain milik Sales tersebut.'}:transactionError(e);
-const sameOrigin=(req:Request)=>!req.headers.get('origin')||req.headers.get('origin')===new URL(req.url).origin;
+const sameOrigin=(req:Request)=>mutationRequestOriginAllowed(req);
 const str=(v:unknown,max=200)=>typeof v==='string'?v.trim().slice(0,max+1):'';
 const emailPattern=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const types=['visit','call','meeting','follow_up'];
