@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nativeRequestOriginAllowed,mutationRequestOriginAllowed,requireActiveNativeSession} from '../src/lib/native-session.ts';
+import {nativeRequestOriginAllowed,mutationRequestOriginAllowed,configuredRequestOrigin,requireActiveNativeSession} from '../src/lib/native-session.ts';
 const origin='https://rticore.example.invalid';
 const cfg={issuer:'https://sso.example.invalid/realms/rticore',clientId:'proxy',clientSecret:'test-only'};
 test('native mutation rejects missing, foreign, null and cross-site origins',()=>{
@@ -55,4 +55,11 @@ test('local compatibility rejects a foreign explicit origin',()=>{
  const req=headers=>new Request('http://127.0.0.1:3000/api/sales',{method:'POST',headers});
  assert.equal(mutationRequestOriginAllowed(req({origin:'http://127.0.0.1:3000'}),{}),true);
  assert.equal(mutationRequestOriginAllowed(req({origin:'https://evil.invalid'}),{}),false);
+});
+
+test('configured origin ignores internal URL and forwarded headers',()=>{
+ const req=new Request('http://127.0.0.1:3000/api/erp',{method:'POST',headers:{origin,'x-forwarded-host':'evil.invalid'}});
+ assert.equal(configuredRequestOrigin(req,{RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:origin}),origin);
+ assert.equal(configuredRequestOrigin(req,{}),'http://127.0.0.1:3000');
+ for(const bad of ['', 'null','http://example.invalid',origin+'/'])assert.throws(()=>configuredRequestOrigin(req,{RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:bad}));
 });

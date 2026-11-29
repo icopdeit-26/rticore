@@ -30,3 +30,11 @@ export function mutationRequestOriginAllowed(request:Request, env:Record<string,
  const origin=request.headers.get('origin');
  return !origin||origin===new URL(request.url).origin;
 }
+
+/** Resolve the trusted public origin without using proxy-controlled headers. */
+export function configuredRequestOrigin(request:Request,env:Record<string,string|undefined>=process.env):string {
+ if(env.RTICORE_RUNTIME!=='hostinger')return new URL(request.url).origin;
+ const origin=env.RTICORE_PUBLIC_ORIGIN||'';
+ if(!nativeRequestOriginAllowed(new Request('https://origin-check.invalid',{method:'POST',headers:{origin}}),origin))throw Error('Invalid configured public origin');
+ return origin;
+}

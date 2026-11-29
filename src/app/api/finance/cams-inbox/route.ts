@@ -1,3 +1,4 @@
+import {configuredRequestOrigin} from '@/lib/native-session';
 import { authorizeBoQ,privateHeaders } from '@/lib/boq-auth';
 import { readBoundedJSON } from '@/lib/bounded-json';
 import { camsDatabaseMode,camsInboxScope,camsReviewAllowed } from '@/lib/cams-runtime-boundary';
@@ -35,7 +36,7 @@ export async function POST(req:Request){
  if(a.identity.rolePreview||!['finance','approver'].includes(a.identity.role))return reply({ok:false,code:'FINANCE_ROLE_REQUIRED'},403);
  const {db,email}=a.identity;
  try{
-  if(req.headers.get('origin')!==new URL(req.url).origin||req.headers.get('sec-fetch-site')==='cross-site')return reply({ok:false,code:'ORIGIN_DENIED'},403);
+  if(req.headers.get('origin')!==configuredRequestOrigin(req)||req.headers.get('sec-fetch-site')==='cross-site')return reply({ok:false,code:'ORIGIN_DENIED'},403);
   const body=await readBoundedJSON(req,4096);
   const {receiptId,legalEntityId,action,expectedVersion,notes}=body;
   if(typeof receiptId!=='string'||!receiptId||receiptId.length>120||typeof legalEntityId!=='string'||(action!=='approve'&&action!=='post')||typeof expectedVersion!=='number'||!Number.isSafeInteger(expectedVersion)||expectedVersion<1||typeof notes!=='string'||notes.trim().length<12||notes.length>500)return reply({ok:false,code:'REVIEW_COMMAND_INVALID'},400);

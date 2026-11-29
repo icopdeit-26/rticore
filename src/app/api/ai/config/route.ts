@@ -1,3 +1,4 @@
+import {configuredRequestOrigin} from '@/lib/native-session';
 import { NextResponse } from 'next/server';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import { authorizeBoQ, privateHeaders } from '@/lib/boq-auth';
@@ -10,7 +11,7 @@ import { encryptionKey, encryptProviderKey, decryptProviderKey, readProvider, li
 const json=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:privateHeaders});
 function isSameOrigin(req:Request):boolean{
  const origin=req.headers.get('origin');
- return aiOriginAllowed(origin,new URL(req.url).origin,req.headers.get('sec-fetch-site'),process.env.RTICORE_RUNTIME==='hostinger') && req.headers.get('x-rticore-ai-admin')==='1';
+ return aiOriginAllowed(origin,configuredRequestOrigin(req),req.headers.get('sec-fetch-site'),process.env.RTICORE_RUNTIME==='hostinger') && req.headers.get('x-rticore-ai-admin')==='1';
 }
 export async function GET(req:Request){
  const auth=await authorizeBoQ(req);

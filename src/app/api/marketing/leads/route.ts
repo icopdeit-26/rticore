@@ -1,3 +1,4 @@
+import {configuredRequestOrigin} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
 import {TENANT,ACCOUNT_KEYS,cleanFields,safeID} from '@/lib/sales-workflow';
 import {canonicalPostalFields} from '@/lib/indonesia-postal';
@@ -17,7 +18,7 @@ const sameRegistration=(r:LeadRow,v:LeadInput)=>
  r.contact_email===v.contact_email&&r.assigned_sales_email===v.assigned_sales_email&&
  r.estimated_value_idr===v.estimated_value_idr&&r.expected_closing_date===v.expected_closing_date;
 const owner=(role:string,email:string,row:LeadRow)=>role==='admin'||role==='marketing'||(role==='sales'&&row.assigned_sales_email===email);
-const origin=(req:Request)=>!req.headers.get('origin')||req.headers.get('origin')===new URL(req.url).origin;
+const origin=(req:Request)=>!req.headers.get('origin')||req.headers.get('origin')===configuredRequestOrigin(req);
 const readLead=(db:D1DB,id:string)=>db.prepare('SELECT * FROM rticore_marketing_leads WHERE id=? AND tenant_id=?')
  .bind(id,TENANT).first<LeadRow>();
 const trim=(x:unknown,max=200)=>typeof x==='string'?x.trim().slice(0,max):'';
@@ -106,7 +107,7 @@ export async function POST(req:Request){
    return respond({success:true,id},201);
   }
   if(p.entity==='convert'){
-   if(req.headers.get('origin')!==new URL(req.url).origin||req.headers.get('x-rticore-lead-action')!=='convert')return fail('Origin atau konfirmasi konversi tidak valid',403);
+   if(req.headers.get('origin')!==configuredRequestOrigin(req)||req.headers.get('x-rticore-lead-action')!=='convert')return fail('Origin atau konfirmasi konversi tidak valid',403);
    if(!safeID(p.id))return fail('Lead ID tidak valid');
    const row=await readLead(db,p.id as string);
    if(!row)return fail('Lead tidak ditemukan',404);

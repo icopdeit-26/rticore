@@ -1,3 +1,4 @@
+import {configuredRequestOrigin} from '@/lib/native-session';
 import { authorizeBoQ, privateHeaders } from '@/lib/boq-auth';
 import { readBoundedJSON, RequestBodyError } from '@/lib/bounded-json';
 import { reserveAIRequest } from '@/lib/ai-request-budget';
@@ -45,7 +46,7 @@ export async function POST(req: Request) {
   const { db, role, email } = a.identity;
   if (role !== 'admin') return fail('Hanya Admin dapat memperbarui model scoping.', 403);
   const origin = req.headers.get('origin');
-  if (origin && origin !== new URL(req.url).origin) return fail('Origin ditolak', 403);
+  if (origin && origin !== configuredRequestOrigin(req)) return fail('Origin ditolak', 403);
   let p: Record<string, unknown>;
   try { p = await readBoundedJSON(req, 4000); }
   catch (e) { return fail('Format permintaan tidak valid.', e instanceof RequestBodyError ? e.status : 400); }

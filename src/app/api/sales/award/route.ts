@@ -1,3 +1,4 @@
+import {configuredRequestOrigin} from '@/lib/native-session';
 import {requireVaultDocument,vaultError} from '@/lib/document-vault';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
@@ -6,7 +7,7 @@ import {atomicSales,currentRelease,dealGuard,salesAudit,transactionError,poSnaps
 export const dynamic='force-dynamic';
 const res=(data:unknown,status=200)=>Response.json(data,{status,headers:privateHeaders});
 const deny=(message:string,status=400)=>res({success:false,message},status);
-const trustedOrigin=(r:Request)=>!r.headers.get('origin')||r.headers.get('origin')===new URL(r.url).origin;
+const trustedOrigin=(r:Request)=>!r.headers.get('origin')||r.headers.get('origin')===configuredRequestOrigin(r);
 type Deal=FlowDeal & {id:string;stage:string;created_by:string;data_json:string};
 const readDeal=(db:D1DB,id:string)=>db.prepare('SELECT * FROM rticore_sales_opportunities WHERE tenant_id=? AND id=?').bind(TENANT,id).first<Deal>();
 const allowed=['admin','sales','presales','finance','approver','legal'];

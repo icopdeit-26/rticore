@@ -1,10 +1,11 @@
+import {configuredRequestOrigin} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {campaignOwnerEmails,campaignOwnerStorage,validateCampaign,canEditCampaign,canSelectCampaign,campaignProgress,generateCampaignCode,isAutoCampaignCode} from '@/lib/marketing-campaign';
 export const dynamic='force-dynamic';
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:privateHeaders});
 const fail=(message:string,status=400)=>reply({success:false,message},status);
-const ownOrigin=(req:Request)=>!req.headers.get('origin')||req.headers.get('origin')===new URL(req.url).origin;
+const ownOrigin=(req:Request)=>!req.headers.get('origin')||req.headers.get('origin')===configuredRequestOrigin(req);
 const roles=['admin','marketing','sales'];
 type CampaignRow={
  id:string;tenant_id:string;code:string;name:string;channel:string;status:string;

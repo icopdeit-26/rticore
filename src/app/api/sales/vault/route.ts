@@ -1,3 +1,4 @@
+import {configuredRequestOrigin} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {canReadDeal} from '@/lib/sales-access';
@@ -18,7 +19,7 @@ export async function POST(req:Request){
  const auth=await authorizeBoQ(req);if(!auth.ok)return auth.response;
  const {db,role,email}=auth.identity;
  if(!['admin','sales','presales'].includes(role))return deny('Upload hanya Sales, Presales atau Admin',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return deny('Origin ditolak',403);
+ if(req.headers.get('origin')&&req.headers.get('origin')!==configuredRequestOrigin(req))return deny('Origin ditolak',403);
  const p=new URL(req.url).searchParams,id=p.get('opportunity_id')||'',release=p.get('release_id')||'',kind=p.get('kind')||'',name=p.get('filename')||'';
  if(!safeID(id)||!safeID(release)||!VAULT_KINDS.includes(kind as VaultKind)||!name||name.length>180||/[\x00-\x1f\x7f/\\]/.test(name))return deny('Opportunity, paket, jenis dan nama file harus valid',422);
  if(role==='presales'&&kind!=='proposal')return deny('Presales hanya mengunggah proposal',403);

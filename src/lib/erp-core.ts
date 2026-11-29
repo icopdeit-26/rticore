@@ -1,3 +1,4 @@
+import {configuredRequestOrigin} from './native-session';
 import type {D1DB,BoQIdentity} from './boq-auth';
 import {TENANT,safeID} from './sales-workflow';
 import {atomicSales} from './sales-transactions';
@@ -15,7 +16,7 @@ export const erpText=(x:unknown,min=3,max=240):x is string=>typeof x==='string'&
 export const erpPositiveCents=(x:unknown):x is number=>Number.isSafeInteger(x)&&Number(x)>0&&Number(x)<900000000000000;
 export const erpDate=(x:unknown):x is string=>typeof x==='string'&&/^20\d\d-\d\d-\d\d$/.test(x)&&!Number.isNaN(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
 export const erpPeriod=(x:unknown):x is string=>typeof x==='string'&&/^20\d\d-(0[1-9]|1[0-2])$/.test(x);
-export function erpOrigin(req:Request){const origin=req.headers.get('origin');if(origin&&origin!==new URL(req.url).origin)throw new ERPError('Origin tidak diizinkan',403);}
+export function erpOrigin(req:Request){const origin=req.headers.get('origin');if(origin&&origin!==configuredRequestOrigin(req))throw new ERPError('Origin tidak diizinkan',403);}
 export async function erpGrant(a:BoQIdentity,capability:string,unitId?:string){
  // Every grant must have a separately approved employee-unit affiliation.
  // Recursively accept grants for the employee's unit or its ancestors.

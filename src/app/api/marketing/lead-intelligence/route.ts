@@ -1,3 +1,4 @@
+import {configuredRequestOrigin} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {computeLeadScore,canReactivate,isReasonCode,validISODate,advanceDate,suggestedCadence} from '@/lib/lead-intelligence';
@@ -28,7 +29,7 @@ async function write(db:D1DB,statements:ReturnType<D1DB['prepare']>[]) {
  const result=await db.batch(guarded) as unknown[];
  return result.length===guarded.length&&result.every(changes);
 }
-function authorizeWrite(req:Request){return req.headers.get('origin')===new URL(req.url).origin;}
+function authorizeWrite(req:Request){return req.headers.get('origin')===configuredRequestOrigin(req);}
 async function body(req:Request){
  const raw=await req.text();if(raw.length>12000)throw Error('Payload melebihi batas');
  const value=JSON.parse(raw) as Record<string,unknown>;
