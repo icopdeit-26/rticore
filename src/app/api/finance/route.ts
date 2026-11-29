@@ -1189,7 +1189,9 @@ export async function POST(req: Request) {
         .first<{ id: string; status: string; retry_count: number; payload_json: string; payload_sha256: string }>();
       erpAssert(ev, 'Event tidak ditemukan', 404);
       erpAssert(['failed','dead_letter'].includes(ev.status), 'Hanya event gagal atau karantina yang dapat di-retry', 409);
-      const nextRetry = Number(ev.retry_count) + 1;
+      const previousRetry = Number(ev.retry_count);
+      erpAssert(Number.isSafeInteger(previousRetry) && previousRetry >= 0 && previousRetry < 2147483647, 'Retry counter invalid; reconciliation required', 409);
+      const nextRetry = previousRetry + 1;
       const quarantine = v.move_to_dlq === true || nextRetry > 3;
       if (!quarantine) {
         erpAssert(await verifyFinancePayload(ev.payload_json, ev.payload_sha256), 'Integritas payload gagal; rekonsiliasi diperlukan', 409);

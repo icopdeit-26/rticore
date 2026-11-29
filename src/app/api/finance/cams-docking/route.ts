@@ -3,7 +3,7 @@ import { getLocalPostgresDB } from '@/lib/postgres-db';
 import { camsDatabaseMode } from '@/lib/cams-runtime-boundary';
 import { TENANT } from '@/lib/sales-workflow';
 import { readBoundedJSON, RequestBodyError } from '@/lib/bounded-json';
-import { DockingError, journalEnvelope,envelopeHash,minorUnits,validToken,lineSignature,independentPostingEvidence,serviceRequestContextAllowed } from '@/lib/cams-journal-contract';
+import { DockingError, journalEnvelope,envelopeHash,minorUnits,validToken,lineSignature,independentPostingEvidence,serviceRequestContextAllowed,validJournalIdempotencyKey } from '@/lib/cams-journal-contract';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type MappedLine={accountId:string;debit:string;credit:string;costCenterId?:string|null};
@@ -34,7 +34,7 @@ export async function POST(req:Request){
   const {db,source,entity,map,costMap}=context(req);const e=journalEnvelope(await readBoundedJSON(req,128000));
   if(e.tenantId!==source)throw new DockingError('TENANT_MISMATCH',403);
   const hash=envelopeHash(e),prior=await load(db,e.idempotencyKey);
-  if(prior){if(prior.source_tenant_id!==source||prior.legal_entity_id!==entity||prior.payload_hash!==hash)throw new DockingError('IDEMPOTENCY_CONFLICT',409);return reply(await draftReceipt(db,prior));}
+  if(prior){if(prior.source_tenant_id!==source||prior.legal_entity_id!==entity||prior.source_journal_id!==e.journalId||prior.payload_hash!==hash)throw new DockingError('IDEMPOTENCY_CONFLICT',409);return reply(await draftReceipt(db,prior));}
   const legal=await db.prepare("SELECT id FROM rticore_erp_org_units WHERE tenant_id=? AND id=? AND kind='legal_entity' AND active=1").bind(TENANT,entity).first();if(!legal)throw new DockingError('LEGAL_ENTITY_INVALID',409);
   const period=await db.prepare("SELECT p.id FROM rticore_gl_periods p WHERE p.tenant_id=? AND p.legal_entity_id=? AND p.period=? AND p.status='open' AND NOT EXISTS(SELECT 1 FROM rticore_finance_period_controls c WHERE c.tenant_id=p.tenant_id AND c.period_id=p.id AND c.close_stage<>'open')").bind(TENANT,entity,e.period).first();if(!period)throw new DockingError('PERIOD_NOT_OPEN',409);
   const mapped:MappedLine[]=[];
@@ -43,7 +43,7 @@ export async function POST(req:Request){
    if(line.costCenterId!==null){
     const target=Object.prototype.hasOwnProperty.call(costMap,line.costCenterId)?costMap[line.costCenterId]:undefined;
     if(typeof target!=='string'||!target)throw new DockingError('COST_CENTER_MAPPING_REQUIRED',409);
-    const cc=await db.prepare("WITH RECURSIVE scope AS (SELECT id,parent_id,kind,active FROM rticore_erp_org_units WHERE tenant_id=? AND id=? UNION SELECT u.id,u.parent_id,u.kind,u.active FROM rticore_erp_org_units u JOIN scope s ON u.parent_id=s.id WHERE u.tenant_id=? AND u.active=1) SELECT id FROM scope WHERE id=? AND kind='legal_entity' AND active=1 AND EXISTS(SELECT 1 FROM scope WHERE id=? AND kind='cost_center' AND active=1)").bind(TENANT,entity,TENANT,entity,target).first();
+    const cc=await db.prepare("WITH RECURSIVE scope AS (SELECT id,parent_id,kind,active FROM rticore_erp_org_units WHERE tenant_id=? AND id=? UNION SELECT u.id,u.parent_id,u.kind,u.active FROM rticore_erp_org_units u JOIN scope s ON u.parent_id=s.id WHERE u.tenant_id=? AND u.active=1 AND u.kind<>'legal_entity') SELECT id FROM scope WHERE id=? AND kind='legal_entity' AND active=1 AND EXISTS(SELECT 1 FROM scope WHERE id=? AND kind='cost_center' AND active=1)").bind(TENANT,entity,TENANT,entity,target).first();
     if(!cc)throw new DockingError('COST_CENTER_SCOPE_INVALID',409);
     costCenterId=target;
    }
@@ -54,23 +54,24 @@ export async function POST(req:Request){
    mapped.push({accountId:a.id,costCenterId,debit:minorUnits(line.debitAmount).toString(),credit:minorUnits(line.creditAmount).toString()});
   }
   await db.prepare('INSERT INTO rticore_cams_finance_inbox(id,source_tenant_id,source_journal_id,idempotency_key,payload_hash,legal_entity_id,period_code,payload_json,mapped_lines_json) VALUES(?,?,?,?,?,?,?,CAST(? AS jsonb),CAST(? AS jsonb)) ON CONFLICT DO NOTHING').bind(randomUUID(),source,e.journalId,e.idempotencyKey,hash,entity,e.period,JSON.stringify(e),JSON.stringify(mapped)).run();
-  const saved=await load(db,e.idempotencyKey);if(!saved||saved.source_tenant_id!==source||saved.legal_entity_id!==entity||saved.payload_hash!==hash)throw new DockingError('IDEMPOTENCY_CONFLICT',409);
+  const saved=await load(db,e.idempotencyKey);if(!saved||saved.source_tenant_id!==source||saved.legal_entity_id!==entity||saved.source_journal_id!==e.journalId||saved.payload_hash!==hash)throw new DockingError('IDEMPOTENCY_CONFLICT',409);
   return reply(await draftReceipt(db,saved),201);
  }catch(e){return err(e);}
 }
 // Read back the persisted status for both GET and idempotent POST replay.
 async function currentReceipt(db:ReturnType<typeof getLocalPostgresDB>,r:Receipt){
- const j=await db.prepare("SELECT j.id,j.status,j.created_by,j.reviewed_by,j.posted_by,j.reviewed_at,j.posted_at,p.period FROM rticore_gl_journals j JOIN rticore_gl_periods p ON p.tenant_id=j.tenant_id AND p.id=j.period_id WHERE j.tenant_id=? AND j.legal_entity_id=? AND j.source_type='camsrti' AND j.source_key=?").bind(TENANT,r.legal_entity_id,r.idempotency_key).first<{id:string;status:string;period:string;created_by:string;reviewed_by:string|null;posted_by:string|null;reviewed_at:string|null;posted_at:string|null}>();
+ const j=await db.prepare("SELECT j.id,j.status,j.created_by,j.reviewed_by,j.posted_by,j.reviewed_at,j.posted_at,p.period FROM rticore_gl_journals j JOIN rticore_gl_periods p ON p.tenant_id=j.tenant_id AND p.legal_entity_id=j.legal_entity_id AND p.id=j.period_id WHERE j.tenant_id=? AND j.legal_entity_id=? AND j.source_type='camsrti' AND j.source_key=?").bind(TENANT,r.legal_entity_id,r.idempotency_key).first<{id:string;status:string;period:string;created_by:string;reviewed_by:string|null;posted_by:string|null;reviewed_at:string|null;posted_at:string|null}>();
  if(!j)return receipt(r);
  if(j.status!=='posted')return receipt(r,j.status==='rejected'?'rejected':'pending_review',j.id);
- const lines=await db.prepare('SELECT l.account_id,l.debit_cents,l.credit_cents,d.cost_center_id FROM rticore_gl_lines l LEFT JOIN rticore_finance_journal_dimensions d ON d.tenant_id=l.tenant_id AND d.line_id=l.id WHERE l.tenant_id=? AND l.journal_id=?').bind(TENANT,j.id).all<{account_id:string;debit_cents:string|number;credit_cents:string|number;cost_center_id:string|null}>();
+ const lines=await db.prepare('SELECT l.account_id,l.debit_cents,l.credit_cents,d.cost_center_id FROM rticore_gl_lines l LEFT JOIN rticore_finance_journal_dimensions d ON d.tenant_id=l.tenant_id AND d.journal_id=l.journal_id AND d.line_id=l.id AND d.legal_entity_id=? WHERE l.tenant_id=? AND l.journal_id=?').bind(r.legal_entity_id,TENANT,j.id).all<{account_id:string;debit_cents:string|number;credit_cents:string|number;cost_center_id:string|null}>();
+ if(!lines.success)throw new DockingError('RECONCILIATION_UNAVAILABLE',503);
  const mapped=typeof r.mapped_lines_json==='string'?JSON.parse(r.mapped_lines_json) as MappedLine[]:r.mapped_lines_json;
  const w=await db.prepare('SELECT currency,exchange_rate_micro,lifecycle_stage,submitted_by,checked_by,approved_by,posted_by,checked_at,approved_at,posted_at FROM rticore_finance_journal_workflows WHERE tenant_id=? AND journal_id=? AND legal_entity_id=?').bind(TENANT,j.id,r.legal_entity_id).first<{currency:string;exchange_rate_micro:number|string;lifecycle_stage:string;submitted_by:string|null;checked_by:string|null;approved_by:string|null;posted_by:string|null;checked_at:string|null;approved_at:string|null;posted_at:string|null}>();
  const matches=j.period===r.period_code&&w?.currency==='IDR'&&Number(w.exchange_rate_micro)===1000000&&independentPostingEvidence(j,w)&&lineSignature(mapped)===lineSignature(lines.results.map(l=>({accountId:l.account_id,costCenterId:l.cost_center_id,debit:String(l.debit_cents),credit:String(l.credit_cents)})));
  return receipt(r,matches?'reconciled':'mismatch',j.id);
 }
 export async function GET(req:Request){
- try{const {db,source,entity}=context(req);const key=new URL(req.url).searchParams.get('idempotencyKey');if(!key||!/^OUTBOX-JRN-[0-9a-f-]{36}$/i.test(key))throw new DockingError('INVALID_IDEMPOTENCY');
+ try{const {db,source,entity}=context(req);const params=new URL(req.url).searchParams,key=params.get('idempotencyKey');if(params.getAll('idempotencyKey').length!==1||[...params.keys()].some(k=>k!=='idempotencyKey')||!key||!validJournalIdempotencyKey(key))throw new DockingError('INVALID_IDEMPOTENCY');
  const r=await load(db,key);if(!r||r.source_tenant_id!==source||r.legal_entity_id!==entity)throw new DockingError('RECEIPT_NOT_FOUND',404);
  return reply(await currentReceipt(db,r));
  }catch(e){return err(e);}

@@ -35,6 +35,10 @@ BEGIN
  EXCEPTION WHEN check_violation THEN NULL; END;
  result:=cams_review_command('defendit360','cams-review-entity','source-review','cams-review-receipt','cams-post@example.invalid','post',2,'Independent posting test');
  IF result->>'status'<>'posted' OR NOT EXISTS(SELECT 1 FROM rticore_gl_journals WHERE id=j AND status='posted' AND reviewed_by='cams-check@example.invalid' AND posted_by='cams-post@example.invalid') THEN RAISE EXCEPTION 'POST_NOT_PERSISTED'; END IF;
+ IF cams_create_finance_draft('cams-review-receipt') IS DISTINCT FROM j THEN RAISE EXCEPTION 'POSTED_REPLAY_CHANGED_JOURNAL'; END IF;
+ SELECT count(*) INTO n FROM rticore_gl_journals WHERE tenant_id='defendit360' AND legal_entity_id='cams-review-entity' AND source_type='camsrti' AND source_key='OUTBOX-JRN-review';
+ IF n<>1 THEN RAISE EXCEPTION 'DUPLICATE_JOURNAL_AFTER_POST'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM rticore_gl_lines WHERE journal_id=j GROUP BY journal_id HAVING count(*)=2 AND sum(debit_cents)=10000 AND sum(credit_cents)=10000) THEN RAISE EXCEPTION 'POSTED_LINE_RECONCILIATION_FAILED'; END IF;
  SELECT count(*) INTO n FROM rticore_operations_events WHERE entity_id=j AND action IN ('CAMS_JOURNAL_APPROVED','CAMS_JOURNAL_POSTED');
  IF n<>2 THEN RAISE EXCEPTION 'AUDIT_MISSING'; END IF;
 END $test$;

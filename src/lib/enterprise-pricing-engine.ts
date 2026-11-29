@@ -540,6 +540,13 @@ const LEVEL_RANK: Record<PricingApprovalLevel, number> = {
 };
 
 export function evaluatePricingApprovalPolicy(p: ApprovalPolicyInput): { level: PricingApprovalLevel; reasons: string[] } {
+  assertNonNegInt(p.contractValueCents, 'contractValueCents');
+  assertRangeInt(p.discountBps, 0, 10000, 'discountBps');
+  if (!Number.isSafeInteger(p.fullyLoadedMarginBps) || p.fullyLoadedMarginBps > 10000) throw Error('Invalid fully loaded margin');
+  assertRangeInt(p.minAcceptableMarginBps, 0, 10000, 'minAcceptableMarginBps');
+  if (p.paymentTermDays !== undefined) assertNonNegInt(p.paymentTermDays, 'paymentTermDays');
+  for (const value of [p.belowMinimumPrice,p.negativeMarginBlocked]) if (typeof value !== 'boolean') throw Error('Invalid approval policy flag');
+  for (const value of [p.isStrategicCustomer,p.creditRiskHigh,p.exceptionalTerms]) if (value !== undefined && typeof value !== 'boolean') throw Error('Invalid approval policy flag');
   let level: PricingApprovalLevel = 'none';
   const reasons: string[] = [];
   const bump = (next: PricingApprovalLevel, reason: string) => {
@@ -595,6 +602,7 @@ export function computeHistoricalEffortRecommendation(
   requiresApproval: true;
   autoApplied: false;
 } {
+  assertRangeInt(currentStandardMandaysTenths, 5, 100000, 'standard mandays');
   if (!samples.length) {
     return {
       sampleCount: 0,
@@ -605,20 +613,29 @@ export function computeHistoricalEffortRecommendation(
       autoApplied: false,
     };
   }
-  let sumVarBps = 0;
-  let sumCostVarBps = 0;
+  // Exact signed rounding, including negative half ties, matches Math.round.
+  const round = (n: bigint, d: bigint) => {
+    const x = 2n * n + d, den = 2n * d;
+    return x >= 0n ? x / den : -((-x + den - 1n) / den);
+  };
+  let sumVarBps = 0n, sumCostVarBps = 0n;
   for (const s of samples) {
-    const mdVar = Math.round(((s.actualMandaysTenths - s.plannedMandaysTenths) * 10000) / Math.max(1, s.plannedMandaysTenths));
-    const cVar = Math.round(((s.actualCostCents - s.estimatedCostCents) * 10000) / Math.max(1, s.estimatedCostCents));
-    sumVarBps += mdVar;
-    sumCostVarBps += cVar;
+    assertRangeInt(s.plannedMandaysTenths, 1, 100000, 'planned mandays');
+    assertRangeInt(s.actualMandaysTenths, 0, 100000, 'actual mandays');
+    assertRangeInt(s.estimatedCostCents, 1, Number.MAX_SAFE_INTEGER, 'estimated cost');
+    assertNonNegInt(s.actualCostCents, 'actual cost');
+    if (!Number.isSafeInteger(s.estimatedMarginBps) || !Number.isSafeInteger(s.actualMarginBps)) throw Error('margin must be an integer');
+    if (s.retestCount !== undefined) assertNonNegInt(s.retestCount, 'retest count');
+    if (s.scopeChangesCount !== undefined) assertNonNegInt(s.scopeChangesCount, 'scope changes count');
+    sumVarBps += round((BigInt(s.actualMandaysTenths) - BigInt(s.plannedMandaysTenths)) * 10000n, BigInt(s.plannedMandaysTenths));
+    sumCostVarBps += round((BigInt(s.actualCostCents) - BigInt(s.estimatedCostCents)) * 10000n, BigInt(s.estimatedCostCents));
   }
-  const avgVarianceBps = Math.round(sumVarBps / samples.length);
-  const avgCostVarianceBps = Math.round(sumCostVarBps / samples.length);
-  // Empirical Bayes shrinkage weight: n / (n + 5), bounded to [-30%, +40%]
-  const weight = samples.length / (samples.length + 5);
-  const boundedDeltaBps = Math.max(-3000, Math.min(4000, Math.round(avgVarianceBps * weight)));
-  const recommendedMandaysTenths = Math.max(5, Math.round((currentStandardMandaysTenths * (10000 + boundedDeltaBps)) / 10000));
+  const n = BigInt(samples.length), avg = round(sumVarBps, n);
+  const avgVarianceBps = checkedNumber(avg);
+  const avgCostVarianceBps = checkedNumber(round(sumCostVarBps, n));
+  const delta = round(avg * n, n + 5n);
+  const boundedDeltaBps = delta < -3000n ? -3000n : delta > 4000n ? 4000n : delta;
+  const recommendedMandaysTenths = Math.max(5, checkedNumber(round(BigInt(currentStandardMandaysTenths) * (10000n + boundedDeltaBps), 10000n)));
 
   return {
     sampleCount: samples.length,

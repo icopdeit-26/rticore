@@ -36,3 +36,8 @@ test('introspection rejects invalid inputs and insecure issuers before network a
 test('introspection rejects malformed response bodies',async()=>{
  for(const data of [null,[],true,'active',{}]) await assert.rejects(requireActiveNativeSession('synthetic',cfg,'one',async()=>Response.json(data)));
 });
+
+test('introspection rejects legacy or non-realm issuer before network access',async()=>{
+ const never=async()=>assert.fail('unexpected network call');
+ for(const issuer of ['https://sso.example.invalid','https://sso.example.invalid/realms/rticore/','https://example.cloudflareaccess.com/realms/rticore','https://cloudflareaccess.com/realms/rticore']) await assert.rejects(requireActiveNativeSession('synthetic',{...cfg,issuer},'one',never));
+});

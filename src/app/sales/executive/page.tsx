@@ -4,6 +4,7 @@ import React,{useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
 import {Activity,ArrowUpRight,BarChart3,CalendarDays,Download,RefreshCcw,Target,TrendingUp} from 'lucide-react';
 import {FinanceWorkspaceGuide} from '@/components/sales/FinanceWorkspaceGuide';
+import {canOpenRoute} from '@/lib/enterprise-navigation';
 
 type Owner={owner:string;target_idr:number|null;target_version:number;target_rationale:string;booked_idr:number;attainment_pct:number|null;pipeline_idr:number;weighted_idr:number;revenue_idr:number;won:number;lost:number;win_rate_pct:number|null;completed_tasks:number;calls:number;meetings:number;visits:number;follow_ups:number};
 type Series={label:string;count:number;pipeline:number;weighted:number};
@@ -25,7 +26,7 @@ async function api(url:string,options?:RequestInit):Promise<Dashboard|{success:b
  return j;
 }
 function Metric({label,value,help}:{label:string;value:string;help:string}){
- return <article className="group min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-amber-200 hover:shadow-md motion-reduce:transition-none"><div className="mb-3 flex items-center justify-between gap-2"><p className="text-xs font-medium text-slate-500">{label}</p><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><BarChart3 className="h-4 w-4" aria-hidden="true"/></span></div><p className={'break-words font-semibold tracking-tight text-slate-900 '+(value==='Belum ditetapkan'?'text-xl':'text-2xl sm:text-[28px]')}>{value}</p><p className="mt-3 border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-500">{help}</p></article>;
+ return <article className="group min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-amber-200 hover:shadow-md motion-reduce:transition-none"><div className="mb-3 flex items-center justify-between gap-2"><p className="text-xs font-medium text-slate-500">{label}</p><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><BarChart3 className="h-4 w-4" aria-hidden="true"/></span></div><p className={'break-words font-semibold tracking-tight text-slate-900 '+(value==='Belum ditetapkan'?'text-xl':'text-xl sm:text-2xl')}>{value}</p><p className="mt-2 border-t border-slate-100 pt-2 text-[11px] leading-relaxed text-slate-500">{help}</p></article>;
 }
 export default function ExecutiveSalesPage(){
  const [period,setPeriod]=useState(()=>new Date(Date.now()+7*3600000).toISOString().slice(0,7));
@@ -65,15 +66,15 @@ export default function ExecutiveSalesPage(){
  const maxRevenue=Math.max(1,...(data?.by_service||[]).map(x=>Math.abs(x.revenue_idr)));
  return <main className="mx-auto max-w-[1800px] min-w-0 space-y-4 pb-24">
   <header className="relative isolate overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-sm sm:p-7">
-   <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-36 -z-10 h-96 w-96 rounded-full border-[48px] border-amber-100/70"/>
+   <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-36 -z-10 h-96 w-96 rotate-[-20deg] rounded-full border-[48px] border-amber-100/70"/>
    <div className="flex flex-wrap items-start justify-between gap-4">
     <div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-amber-800">RTICORE / Executive overview</p>
-     <h1 className="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">Executive Sales Dashboard</h1>
-     <p className="mt-3 max-w-xl text-sm leading-6 text-slate-600">Gambaran bisnis yang lebih jelas. Pantau target, pipeline, dan realisasi penjualan dalam satu tempat.</p></div>
+     <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Executive Sales Dashboard</h1>
+     <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">Gambaran bisnis yang lebih jelas. Pantau target, pipeline, dan realisasi penjualan dalam satu tempat.</p></div>
     <div className="flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900"><Activity className="h-3.5 w-3.5" aria-hidden="true"/>Data transaksi · {data?.role||'—'}</div>
    </div>
    <nav aria-label="Analisis terkait" className="relative mt-4 flex flex-wrap gap-2 pt-2">
-    {[['/sales/forecast','Forecast Detail'],['/sales/pipeline','Opportunity'],['/sales/revenue','Revenue Register'],['/sales/activities','Sales Activities']].map(([url,label])=>
+    {[['/sales/forecast','Forecast Detail'],['/sales/pipeline','Opportunity'],['/sales/revenue','Revenue Register'],['/sales/activities','Sales Activities']].filter(([url])=>canOpenRoute(data?.role,url)).map(([url,label])=>
      <Link key={url} href={url} className="flex min-h-9 items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-amber-300">{label} <ArrowUpRight className="h-3.5 w-3.5 text-amber-800" aria-hidden="true"/></Link>)}
    </nav>
   </header>
@@ -86,7 +87,7 @@ export default function ExecutiveSalesPage(){
   </div>
   {error&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">{error}</p>}
   {notice&&<p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{notice}</p>}
-  {data&&<FinanceWorkspaceGuide role={data.role} currentStation="Executive Dashboard" defaultOpen={data.role==='finance'}/>}
+  
   {loading&&<p role="status" className="rounded-xl border bg-white p-6 text-sm text-slate-600">Mengambil laporan dari database…</p>}
   {data&&t&&!loading&&<>
    <section aria-label="Ringkasan eksekutif">
@@ -97,8 +98,10 @@ export default function ExecutiveSalesPage(){
      <Metric label="Pencapaian Target" value={pct(t.attainment_pct)} help={t.target_idr===null?'Tidak dihitung sebelum seluruh target Sales diatur':'Selisih target − realisasi: '+money(t.target_gap_idr)}/>
      <Metric label="Revenue Diakui" value={money(t.recognized_revenue_idr)} help="Register transaksi approved · GL/Invoice/BAST"/>
     </div>
-    {t.attainment_pct!==null&&<div className="mt-3 rounded-xl border bg-white p-4"><div className="mb-2 flex justify-between text-xs font-semibold"><span>Progress target bulan ini</span><span>{pct(t.attainment_pct)}</span></div><div className="h-3 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{width:Math.min(100,Math.max(0,t.attainment_pct))+'%'}}/></div></div>}
+    {t.attainment_pct!==null&&<div className="mt-3 rounded-xl border bg-white p-4"><div className="mb-2 flex justify-between text-xs font-semibold"><span>Progress target bulan ini</span><span>{pct(t.attainment_pct)}</span></div><div className="h-3 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-600" style={{width:Math.min(100,Math.max(0,t.attainment_pct))+'%'}}/></div></div>}
    </section>
+   <section aria-label="Akses cepat" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="mb-3 font-semibold">Akses Cepat</h2><div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{[['/sales/pipeline','Opportunity'],['/sales/revenue','Revenue Register'],['/sales/activities','Sales Activities'],['/sales/forecast','Lihat Forecast']].filter(([href])=>canOpenRoute(data.role,href)).map(([href,label])=><Link key={href} href={href} className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-xs font-semibold text-amber-900 hover:bg-amber-100">{label}<ArrowUpRight className="h-4 w-4" aria-hidden="true"/></Link>)}</div></section>
+   {data&&<FinanceWorkspaceGuide role={data.role} currentStation="Executive Dashboard" defaultOpen={data.role==='finance'}/>}
    <section><h2 className="mb-3 flex items-center gap-2 text-base font-semibold"><TrendingUp className="h-5 w-5 text-amber-700"/>Pipeline & Conversion</h2>
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
      <Metric label="Open Pipeline" value={money(t.open_pipeline_idr)} help={t.open_deals_period+' peluang dengan target close periode ini'}/>
@@ -120,7 +123,7 @@ export default function ExecutiveSalesPage(){
    </div>
    <div className="grid gap-4 lg:grid-cols-2">
     <section className="space-y-3 rounded-2xl border bg-white p-5"><h2 className="font-semibold">Revenue per Service</h2>
-     {data.by_service.map(x=><div key={x.service} className="space-y-1"><div className="flex justify-between gap-2 text-xs"><span className="font-semibold">{x.service}</span><b className="tabular-nums">{money(x.revenue_idr)}</b></div><div className="h-2 rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-600" style={{width:Math.abs(x.revenue_idr)/maxRevenue*100+'%'}}/></div><p className="text-[11px] text-slate-500">Booked {money(x.booked_idr)} · {x.won_count} Won</p></div>)}
+     {data.by_service.map(x=><div key={x.service} className="space-y-1"><div className="flex justify-between gap-2 text-xs"><span className="font-semibold">{x.service}</span><b className="tabular-nums">{money(x.revenue_idr)}</b></div><div className="h-2 rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-700" style={{width:Math.abs(x.revenue_idr)/maxRevenue*100+'%'}}/></div><p className="text-[11px] text-slate-500">Booked {money(x.booked_idr)} · {x.won_count} Won</p></div>)}
      {!data.by_service.length&&<p className="text-sm text-slate-500">Belum ada data Revenue di database.</p>}
     </section>
     <section className="space-y-3 rounded-2xl border bg-white p-5"><h2 className="font-semibold">Win / Loss & Aktivitas</h2>

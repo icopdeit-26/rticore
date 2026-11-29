@@ -1,5 +1,5 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
-const {journalEnvelope,envelopeHash,validToken,lineSignature,independentPostingEvidence,serviceRequestContextAllowed}=require('../src/lib/cams-journal-contract.ts');
+const {journalEnvelope,envelopeHash,validToken,lineSignature,independentPostingEvidence,serviceRequestContextAllowed,validJournalIdempotencyKey}=require('../src/lib/cams-journal-contract.ts');
 const id='12345678-1234-1234-1234-123456789abc';
 const input={schemaVersion:'cams-journal/1',sourceSystem:'CAMSRTI',tenantId:id,journalId:id,idempotencyKey:'OUTBOX-JRN-'+id,period:'2026-11',currency:'IDR',sourceType:'tuition_payment',journalNumber:'JRN-1',totalDebit:'100.00',totalCredit:'100.00',lines:[{accountCode:'CASH',costCenterId:null,debitAmount:'100.00',creditAmount:'0.00'},{accountCode:'AR',costCenterId:null,debitAmount:'0.00',creditAmount:'100.00'}]};
 test('balanced envelope deterministic hash',()=>assert.equal(envelopeHash(journalEnvelope(input)),envelopeHash(journalEnvelope({...input}))));
@@ -23,4 +23,9 @@ test('CAMS service receiver rejects browser context and malformed bearer values'
  for(const h of [{origin:'https://example.invalid'},{cookie:'session=fixture'},{'sec-fetch-site':'same-origin'}])assert.equal(serviceRequestContextAllowed(new Headers(h)),false);
  for(const value of ['Bearer '+secret+' '+secret,'Bearer '+secret.repeat(20),'Basic '+secret])assert.equal(validToken(value,secret),false);
  assert.equal(validToken('Bearer '+secret.repeat(20),secret.repeat(20)),false);
+});
+
+test('CAMS receipt lookup accepts only canonical journal UUID-shaped keys',()=>{
+ assert.equal(validJournalIdempotencyKey('OUTBOX-JRN-'+id),true);
+ for(const value of ['OUTBOX-JRN-'+'-'.repeat(36),'OUTBOX-JRN-'+'a'.repeat(36),'outbox-jrn-'+id,'OUTBOX-JRN-'+id+'x'])assert.equal(validJournalIdempotencyKey(value),false);
 });

@@ -10,7 +10,7 @@ export function nativeRequestOriginAllowed(request:Request, origin:string):boole
 export async function requireActiveNativeSession(token:string, config:{issuer:string;clientId:string;clientSecret:string}, subject:string, fetcher:typeof fetch=fetch):Promise<void>{
  if(!token||token.length>16384||!subject)throw new Error('Invalid session input');
  const issuer=new URL(config.issuer);
- if(issuer.protocol!=='https:'||issuer.username||issuer.password||issuer.search||issuer.hash)throw new Error('Invalid session issuer');
+ if(issuer.protocol!=='https:'||issuer.username||issuer.password||issuer.search||issuer.hash||!/^\/realms\/[A-Za-z0-9_-]+$/.test(issuer.pathname)||issuer.hostname==='cloudflareaccess.com'||issuer.hostname.endsWith('.cloudflareaccess.com'))throw new Error('Invalid session issuer');
  const res=await fetcher(config.issuer+'/protocol/openid-connect/token/introspect',{
   method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),
   headers:{'Content-Type':'application/x-www-form-urlencoded',Accept:'application/json'},

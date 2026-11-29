@@ -53,3 +53,12 @@ test('sidebar offers keyword search, active route, compact groups, and saved des
   assert.match(shell,/localStorage\.getItem\('rticore:left-navigation-open'\)/);
   assert.match(shell,/localStorage\.setItem\('rticore:left-navigation-open'/);
 });
+
+test('desktop sidebar panel and outer width agree while retaining white and gold styling',()=>{
+ const side=read('src/components/layout/Sidebar.tsx');
+ const outer=side.match(/desktopOpen\?'(w-\d+) border-r':'w-0'/);
+ const inner=side.match(/id="rticore-left-sidebar-desktop"[\s\S]*?className="[^"]*\b(w-\d+)\b[^"]*"/);
+ assert.ok(outer&&inner,'Desktop sidebar width contract missing');
+ assert.equal(outer[1],inner[1],'Sidebar content must not be clipped by a narrower container');
+ assert.match(side,/bg-white/);assert.match(side,/bg-amber-100\/70/);assert.match(side,/focus-visible:outline-amber-500/);
+});
