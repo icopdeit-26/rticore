@@ -11,7 +11,7 @@ export async function GET(req:Request){
  try{
   erpAssert(process.env.RTICORE_RUNTIME==='hostinger','Native runtime required',503);
   const {db,email,role,rolePreview}=a.identity;const q=new URL(req.url).searchParams,entity=q.get('legal_entity_id');
-  erpAssert(q.getAll('legal_entity_id').length===1,'Legal entity wajib dan tidak ambigu');
+  erpAssert(q.getAll('legal_entity_id').length===1&&[...q.keys()].every(k=>k==='legal_entity_id'),'Legal entity wajib dan tidak ambigu');
   erpAssert(!rolePreview&&['admin','finance','approver'].includes(role)&&erpId(entity),'Akses drill ditolak',403);
   const grant=await db.prepare('SELECT rticore_fg_actor_role(?,?,?) AS role').bind(TENANT,entity,email).first<{role:string|null}>();
   erpAssert(grant?.role===role,'Legal entity di luar scope',403);
@@ -23,7 +23,8 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  try{
-  erpAssert(process.env.RTICORE_RUNTIME==='hostinger','Native runtime required',503);erpOrigin(req);
+  erpAssert(process.env.RTICORE_RUNTIME==='hostinger','Native runtime required',503);
+  erpAssert(req.headers.get('origin')===process.env.RTICORE_PUBLIC_ORIGIN,'Origin tidak diizinkan',403);erpOrigin(req);
   const {db,email,role,rolePreview}=a.identity;const v=await readBoundedJSON(req,8000) as Record<string,unknown>;const entity=v.legal_entity_id;
   erpAssert(!rolePreview&&['admin','approver'].includes(role)&&erpId(entity),'Akses drill ditolak',403);
   const grant=await db.prepare('SELECT rticore_fg_actor_role(?,?,?) AS role').bind(TENANT,entity,email).first<{role:string|null}>();

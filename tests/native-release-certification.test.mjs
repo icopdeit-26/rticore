@@ -106,6 +106,19 @@ test('PR1 closure requires exact reviewed dispositions and independent evidence 
  const record={schema:'rticore-pr1-residual-disposition-v1',release_sha:sha,source_sha:source,inventory_sha256:createHash('sha256').update(inventoryBytes).digest('hex'),files:[row,{...row,path:'src/legacy.ts',current_sha:null,disposition:'native_equivalent',target_candidates:targetCandidates,evidence:[trace2.ref]}]};
  const run=(v=record,overrides={})=>assertResidualDisposition({inventoryBytes,currentSha:p=>p==='src/native.ts'?current:null,sha,signoffs:[{subject:'reviewer',decision:'APPROVED',release_sha:sha}],verified:[trace,trace2,entry('disposition.json',Buffer.from(JSON.stringify(v)))],...overrides});
  assert.deepEqual(run(),{reviewed:2});
+ const retiredPath='migrations/0053_enterprise_service_catalog_pricing.sql';
+ const retiredFiles=files.map((f,i)=>i===2?{path:retiredPath,source:old,target:null,disposition:'native-port-review'}:f);
+ const retiredInventory=Buffer.from(JSON.stringify({source,files:retiredFiles}));
+ const retiredRecord={...record,inventory_sha256:createHash('sha256').update(retiredInventory).digest('hex')};
+ const retiredTrace=entry('retired-trace.json',Buffer.from(JSON.stringify({schema:'rticore-pr1-file-review-v1',release_sha:sha,path:retiredPath,source_sha:old,current_sha:null,reviewer_subject:'reviewer',disposition:'native_equivalent',target_candidates:targetCandidates,findings:'fixture only',verification:'fixture only'})));
+ const retiredRow={...record.files[1],path:retiredPath,evidence:[retiredTrace.ref]};
+ const complete={...retiredRecord,files:[...record.files,retiredRow]};
+ const checkRetired=(v,overrides={})=>assertResidualDisposition({inventoryBytes:retiredInventory,currentSha:p=>p==='src/native.ts'?current:null,sha,signoffs:[{subject:'reviewer',decision:'APPROVED',release_sha:sha}],verified:[trace,trace2,retiredTrace,entry('disposition.json',Buffer.from(JSON.stringify(v)))],...overrides});
+ assert.throws(()=>checkRetired(retiredRecord),/PR1_RESIDUAL_DISPOSITION_INCOMPLETE/);
+ assert.throws(()=>checkRetired({...complete,files:[...record.files,{...retiredRow,disposition:'intentionally_retired'}]}),/PR1_LEGACY_REPLACEMENT_REVIEW_REQUIRED/);
+ assert.deepEqual(checkRetired(complete),{reviewed:3});
+ assert.throws(()=>checkRetired(complete,{currentSha:p=>p===retiredPath?old:p==='src/native.ts'?current:null}),/PR1_LEGACY_MIGRATION_RESTORED/);
+
  assert.throws(()=>run({...record,files:[row,{...record.files[1],target_candidates:[]}]}),/PR1_NATIVE_TARGET_REQUIRED/);
  assert.throws(()=>run({...record,files:[row,{...record.files[1],target_candidates:[{path:'src/missing.ts',sha:current}]}]}),/PR1_NATIVE_TARGET_MISMATCH/);
  assert.throws(()=>run({...record,files:[row,{...record.files[1],target_candidates:[{path:'src/native.ts',sha:old}]}]}),/PR1_NATIVE_TARGET_MISMATCH/);

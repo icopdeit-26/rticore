@@ -18,7 +18,7 @@ export function assertResidualDisposition({inventoryBytes,currentSha,sha,verifie
   fail(f.target===null||sha40(f.target),'PR1_INVENTORY_TARGET_INVALID');
   fail(f.disposition===(f.source===f.target?'identical':f.target===null?(f.path.startsWith('docs/')?'historical-reference':'native-port-review'):'semantic-review'),'PR1_INVENTORY_CLASSIFICATION_INVALID');
   const current=currentSha(f.path);
-  if(retired.has(f.path)){fail(current===null,'PR1_LEGACY_MIGRATION_RESTORED');continue;}
+  if(retired.has(f.path)){fail(current===null,'PR1_LEGACY_MIGRATION_RESTORED');unresolved.push({...f,current});continue;}
   if(current===f.source)continue;
   if(f.disposition==='historical-reference'&&f.path.startsWith('docs/')&&f.target===null&&current===null)continue;
   unresolved.push({...f,current});
@@ -33,6 +33,8 @@ export function assertResidualDisposition({inventoryBytes,currentSha,sha,verifie
   const row=record.files.find(x=>x.path===f.path);
   fail(row&&row.source_sha===f.source&&row.current_sha===f.current&&['reconciled','native_equivalent','intentionally_retired'].includes(row.disposition)&&!(row.disposition==='reconciled'&&f.current===null)&&nonempty(row.rationale)&&nonempty(row.reviewer_subject)&&signoffs.some(s=>s.subject===row.reviewer_subject&&s.decision==='APPROVED'&&s.release_sha===sha),'PR1_RESIDUAL_REVIEW_INVALID_'+f.path);
   fail(Array.isArray(row.evidence)&&row.evidence.length>0&&row.evidence.every(ref=>verified.some(v=>v.ref.path!==item.ref.path&&v.ref.sha256!==item.ref.sha256&&v.ref.path===ref.path&&v.ref.sha256===ref.sha256&&v.bytes.length>0)),'PR1_RESIDUAL_TRACE_REQUIRED_'+f.path);
+  // Exclusion of legacy SQL is not independent proof of native replacement.
+  if(retired.has(f.path))fail(row.disposition==='native_equivalent','PR1_LEGACY_REPLACEMENT_REVIEW_REQUIRED_'+f.path);
   // A native replacement must bind its reviewed target paths to actual candidate blobs.
   if(row.disposition==='native_equivalent'){
    fail(Array.isArray(row.target_candidates)&&row.target_candidates.length>0&&new Set(row.target_candidates.map(t=>t?.path)).size===row.target_candidates.length,'PR1_NATIVE_TARGET_REQUIRED_'+f.path);

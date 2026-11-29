@@ -9,7 +9,7 @@ export async function GET(req:Request){
  erpAssert(process.env.RTICORE_RUNTIME==='hostinger','Native runtime required',503);
  const {db,email,role,rolePreview}=a.identity;
  erpAssert(!rolePreview&&['finance','approver','admin'].includes(role),'Akses operations ditolak',403);
- const q=new URL(req.url).searchParams,entity=q.get('legal_entity_id');erpAssert(q.getAll('legal_entity_id').length===1&&erpId(entity),'Legal entity wajib');
+ const q=new URL(req.url).searchParams,entity=q.get('legal_entity_id');erpAssert(q.getAll('legal_entity_id').length===1&&[...q.keys()].every(k=>k==='legal_entity_id')&&erpId(entity),'Legal entity wajib');
  const grant=await db.prepare('SELECT rticore_fg_actor_role(?,?,?) AS role').bind(TENANT,entity,email).first<{role:string|null}>();
  erpAssert(grant?.role===role,'Legal entity di luar scope',403);
  const rows=await db.prepare("SELECT a.event_id,a.attempt_no,a.outcome,a.reason_code,a.attempted_at FROM rticore_fg_retry_attempts a JOIN rticore_finance_integration_events e ON e.tenant_id=a.tenant_id AND e.legal_entity_id=a.legal_entity_id AND e.id=a.event_id WHERE a.tenant_id=? AND a.legal_entity_id=? AND NOT EXISTS(SELECT 1 FROM rticore_fg_retry_attempts b WHERE b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id AND b.event_id=a.event_id AND b.attempt_no>a.attempt_no) ORDER BY a.attempted_at DESC,a.event_id LIMIT 201").bind(TENANT,entity).all();
@@ -29,6 +29,7 @@ export async function POST(req:Request){
   erpAssert(!rolePreview&&['finance','approver'].includes(role),'Akses recovery ditolak',403);
   const v=await readBoundedJSON(req,4000) as Record<string,unknown>;
   const entity=v.legal_entity_id,job=v.job_id,action=v.action;
+  erpAssert(Object.keys(v).every(k=>['legal_entity_id','job_id','action','request_id','notes'].includes(k)),'Data recovery tidak valid');
   erpAssert(erpId(entity)&&erpId(job)&&erpText(v.notes,12,800),'Data recovery tidak valid');
   erpAssert(action==='request'||action==='approve'||action==='reject','Action recovery tidak valid');
   erpAssert(action==='request'?role==='finance':role==='approver','Maker-checker recovery wajib',403);

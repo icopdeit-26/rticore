@@ -62,7 +62,7 @@ test('native operations denies duplicate entity and failed register reads; recov
  const source=readFileSync('src/app/api/erp/operations-jobs/route.ts','utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const origin='https://rticore.example.invalid';
- function fixture({failedRead=-1,role='finance',preview=false,grant='finance',configuredOrigin=origin}={}){
+ function fixture({failedRead=-1,role='finance',preview=false,grant='finance',configuredOrigin=origin,body={legal_entity_id:'entity-a',job_id:'job-a',action:'request',notes:'Recovery review reason'}}={}){
   const exp={},calls=[];let read=0;
   const db={prepare:sql=>({bind:(...args)=>{calls.push({sql,args});return {
    first:async()=>sql.includes('rticore_fg_actor_role')?{role:grant}:{result:{status:'pending'}},
@@ -72,13 +72,17 @@ test('native operations denies duplicate entity and failed register reads; recov
   vm.runInNewContext(code,{exports:exp,URL,process:{env:{RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:configuredOrigin}},require:n=>{
    if(n==='@/lib/boq-auth')return {authorizeBoQ:async()=>({ok:true,identity:{db,email:'review@example.invalid',role,rolePreview:preview}})};
    if(n==='@/lib/sales-workflow')return {TENANT:'defendit360'};
-   if(n==='@/lib/bounded-json')return {readBoundedJSON:async()=>({legal_entity_id:'entity-a',job_id:'job-a',action:'request',notes:'Recovery review reason'})};
+   if(n==='@/lib/bounded-json')return {readBoundedJSON:async()=>body};
    if(n==='@/lib/erp-core')return {erpAssert,erpId:x=>typeof x==='string'&&x.length>0,erpReply:(body,status=200)=>({body,status}),erpError:e=>({status:e.status||503}),erpOrigin:req=>erpAssert(!req.headers.get('origin')||req.headers.get('origin')===new URL(req.url).origin,'Origin denied',403),erpText:x=>typeof x==='string'&&x.length>=12};
    throw Error(n);
   }});
   return {exp,calls,get:(query='legal_entity_id=entity-a')=>exp.GET({url:origin+'/api/erp/operations-jobs?'+query}),post:value=>exp.POST({url:origin+'/api/erp/operations-jobs',headers:{get:()=>value}})};
  }
- const ambiguous=fixture();assert.equal((await ambiguous.get('legal_entity_id=entity-a&legal_entity_id=entity-b')).status,422);assert.equal(ambiguous.calls.length,0);
+ for(const q of ['legal_entity_id=entity-a&legal_entity_id=entity-b','legal_entity_id=entity-a&tenant_id=other','legal_entity_id=entity-a&action=approve']){
+  const ambiguous=fixture();assert.equal((await ambiguous.get(q)).status,422);assert.equal(ambiguous.calls.length,0);
+ }
+ const extra=fixture({body:{legal_entity_id:'entity-a',job_id:'job-a',action:'request',notes:'Recovery review reason',tenant_id:'other'}});
+ assert.equal((await extra.post(origin)).status,422);assert.equal(extra.calls.length,0);
  for(const failedRead of [0,1,2])assert.equal((await fixture({failedRead}).get()).status,503);
  const denied=fixture({grant:null});assert.equal((await denied.get()).status,403);assert.equal(denied.calls.length,1);
  const valid=fixture();assert.equal((await valid.get()).status,200);assert.match(valid.calls[1].sql,/b\.legal_entity_id=a\.legal_entity_id/);
@@ -91,20 +95,26 @@ test('native backup evidence rejects ambiguous entity, failed reads and invalid 
  const source=readFileSync('src/app/api/erp/backup-drills/route.ts','utf8');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const origin='https://example.invalid';
- function fixture({failed=false,body={}}={}){
+ function fixture({failed=false,body={},configuredOrigin=origin}={}){
   const exp={},calls=[];
   const db={prepare:sql=>({bind:(...args)=>{calls.push({sql,args});return {first:async()=>sql.includes('AS role')?{role:'admin'}:{id:'drill-a',status:'pending'},all:async()=>({success:!failed,results:[]})};}})};
   const erpAssert=(ok,m,status=422)=>{if(!ok)throw Object.assign(Error(m),{status});};
-  vm.runInNewContext(code,{exports:exp,URL,crypto:{randomUUID:()=> 'drill-a'},process:{env:{RTICORE_RUNTIME:'hostinger'}},require:n=>{
+  vm.runInNewContext(code,{exports:exp,URL,crypto:{randomUUID:()=> 'drill-a'},process:{env:{RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:configuredOrigin}},require:n=>{
    if(n==='@/lib/boq-auth')return {authorizeBoQ:async()=>({ok:true,identity:{db,email:'maker@example.invalid',role:'admin',rolePreview:false}})};
    if(n==='@/lib/sales-workflow')return {TENANT:'defendit360'};
    if(n==='@/lib/bounded-json')return {readBoundedJSON:async()=>body};
    if(n==='@/lib/erp-core')return {erpAssert,erpId:x=>typeof x==='string'&&x.length>0,erpText:x=>typeof x==='string'&&x.length>=12,erpReply:(body,status=200)=>({body,status}),erpError:e=>({status:e.status||503}),erpOrigin:()=>{}};
    throw Error(n);
   }});
-  return {calls,get:q=>exp.GET({url:origin+'/api/erp/backup-drills?'+q}),post:()=>exp.POST({url:origin+'/api/erp/backup-drills'})};
+  return {calls,get:q=>exp.GET({url:origin+'/api/erp/backup-drills?'+q}),post:(value=origin)=>exp.POST({url:origin+'/api/erp/backup-drills',headers:{get:()=>value}})};
  }
- const f=fixture();assert.equal((await f.get('legal_entity_id=a&legal_entity_id=b')).status,422);assert.equal(f.calls.length,0);
+ for(const q of ['legal_entity_id=a&legal_entity_id=b','legal_entity_id=a&tenant_id=other','legal_entity_id=a&action=verified']){
+  const f=fixture();assert.equal((await f.get(q)).status,422);assert.equal(f.calls.length,0);
+ }
+ for(const value of [null,'https://other.example.invalid']){
+  const f=fixture();assert.equal((await f.post(value)).status,403);assert.equal(f.calls.length,0);
+ }
+ const unconfigured=fixture({configuredOrigin:''});assert.equal((await unconfigured.post()).status,403);assert.equal(unconfigured.calls.length,0);
  assert.equal((await fixture({failed:true}).get('legal_entity_id=a')).status,503);
  const body={action:'record',legal_entity_id:'entity-a',environment:'staging',source_sha:'a'.repeat(40),evidence_sha256:'b'.repeat(64),backup_sha256:'c'.repeat(64),backup_at:'2026-02-28T00:00:00Z',restore_completed_at:'2026-02-28T00:01:00.000Z',notes:'Real evidence reference required',backup_bytes:100,compared_tables:1,rto_seconds:60,rpo_seconds:0,rto_target_seconds:120,rpo_target_seconds:60,row_match:true,privileges_verified:true,isolated_restore:true};
  for(const changes of [{backup_at:'2026-02-30T00:00:00Z'},{backup_at:'2026-03-01T00:00:00Z'},{restore_completed_at:'2026-02-28T24:00:00Z'}]){
