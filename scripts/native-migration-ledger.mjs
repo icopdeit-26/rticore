@@ -55,30 +55,38 @@ export function stagingConfig(env){
   fail(['postgres:','postgresql:'].includes(u.protocol)&&u.hostname===env.RTICORE_STAGING_EXPECTED_HOST&&u.hostname&&u.pathname==='/'+env.RTICORE_STAGING_EXPECTED_DATABASE&&u.username&&u.password&&!u.hash&&u.searchParams.getAll('sslmode').length===1&&u.searchParams.get('sslmode')==='verify-full'&&[...u.searchParams.keys()].every(k=>k==='sslmode'),'STAGING_DATABASE_MISMATCH');
   fail(env.NODE_TLS_REJECT_UNAUTHORIZED!=='0','TLS_REQUIRED');
   u.search='';
-  return {branch,database:env.RTICORE_STAGING_EXPECTED_DATABASE,connectionString:u.toString()};
+  const owner=env.RTICORE_STAGING_EXPECTED_MIGRATION_OWNER;
+  const sourceSha=env.RTICORE_NATIVE_MIGRATION_EXPECTED_SOURCE_SHA;
+  fail(owner&&owner!=='rticore_app'&&decodeURIComponent(u.username)===owner,'MIGRATION_OWNER_REQUIRED');
+  fail(/^[a-f0-9]{40}$/.test(sourceSha||''),'REVIEWED_SOURCE_SHA_REQUIRED');
+  return {branch,database:env.RTICORE_STAGING_EXPECTED_DATABASE,owner,sourceSha,connectionString:u.toString()};
 }
-export function compareLedger(manifest,rows){
+export function compareLedger(manifest,rows,verifySource=()=>true){
   const expected=new Map(manifest.map(x=>[x.path,x]));
   const seen=new Set(),invalid=[];
   for(const row of rows){
     const item=expected.get(row.path);
-    if(!item||seen.has(row.path)||row.sha256!==item.sha256||row.stream!==migrationIdentity(item.path).stream||Number(row.version)!==migrationIdentity(item.path).version||!/^[a-f0-9]{40}$/.test(row.source_sha||'')||!Number.isFinite(Date.parse(row.applied_at)))invalid.push(row.path);
+    if(!item||seen.has(row.path)||row.sha256!==item.sha256||row.stream!==migrationIdentity(item.path).stream||Number(row.version)!==migrationIdentity(item.path).version||!/^[a-f0-9]{40}$/.test(row.source_sha||'')||!Number.isFinite(Date.parse(row.applied_at))||!verifySource(row))invalid.push(row.path);
     seen.add(row.path);
   }
-  return {complete:invalid.length===0&&seen.size===manifest.length,invalid,missing:manifest.filter(x=>!seen.has(x.path)).map(x=>x.path)};
+  // Compare by manifest order, not timestamps or numeric versions across streams.
+  let prefix=0;
+  while(prefix<manifest.length&&seen.has(manifest[prefix].path))prefix++;
+  for(const item of manifest.slice(prefix))if(seen.has(item.path)&&!invalid.includes(item.path))invalid.push(item.path);
+  return {complete:invalid.length===0&&prefix===manifest.length,invalid,missing:manifest.filter(x=>!seen.has(x.path)).map(x=>x.path),next:manifest[prefix]?.path??null};
 }
 async function verifyTarget(client,target){
-  const {rows}=await client.query("SELECT current_database() AS db, current_user AS role, t.branch_id,t.scope FROM rticore_migration_control.target t WHERE t.singleton");
-  fail(rows.length===1&&rows[0].db===target.database&&rows[0].branch_id===target.branch&&rows[0].scope==='isolated_staging'&&rows[0].role!=='rticore_app','STAGING_MARKER_MISMATCH');
+  const {rows}=await client.query("SELECT current_database() AS db,current_user AS role,session_user AS login,t.branch_id,t.scope,(SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname='rticore_migration_control') AS schema_owner,(SELECT count(*)::int FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='rticore_migration_control' AND c.relname IN ('target','applied') AND c.relkind='r' AND pg_get_userbyid(c.relowner)=current_user) AS owned_tables FROM rticore_migration_control.target t WHERE t.singleton");
+  fail(rows.length===1&&rows[0].db===target.database&&rows[0].branch_id===target.branch&&rows[0].scope==='isolated_staging'&&target.owner&&target.owner!=='rticore_app'&&rows[0].role===target.owner&&rows[0].login===target.owner&&rows[0].schema_owner===target.owner&&rows[0].owned_tables===2,'STAGING_MARKER_MISMATCH');
 }
 const listSql='SELECT stream,path,version,sha256,source_sha,applied_at FROM rticore_migration_control.applied ORDER BY stream,version';
 export async function readLedger(client,target,manifest){
   await client.query('BEGIN READ ONLY');
-  try{await verifyTarget(client,target);const {rows}=await client.query(listSql);const result=compareLedger(manifest,rows);await client.query('COMMIT');return result;}catch(e){await client.query('ROLLBACK');throw e;}
+  try{await verifyTarget(client,target);const {rows}=await client.query(listSql);const result=compareLedger(manifest,rows,target.verifySource);await client.query('COMMIT');return result;}catch(e){await client.query('ROLLBACK');throw e;}
 }
 export async function applyReviewedMigration(client,{target,manifest,path,expectedSha,sourceSha,bytes}){
   const id=migrationIdentity(path),entry=manifest.find(x=>x.path===path);
-  fail(entry&&entry.sha256===expectedSha&&digest(bytes)===expectedSha&&/^[a-f0-9]{40}$/.test(sourceSha),'MIGRATION_SOURCE_MISMATCH');
+  fail(entry&&entry.sha256===expectedSha&&digest(bytes)===expectedSha&&/^[a-f0-9]{40}$/.test(sourceSha)&&sourceSha===target.sourceSha&&typeof target.verifySource==='function'&&target.verifySource({path,sha256:expectedSha,source_sha:sourceSha}),'MIGRATION_SOURCE_MISMATCH');
   const body=migrationBody(bytes.toString('utf8'));
   await client.query('BEGIN');
   try{
@@ -87,8 +95,9 @@ export async function applyReviewedMigration(client,{target,manifest,path,expect
     await client.query("SET LOCAL search_path = public, pg_catalog");
     await client.query("SET LOCAL standard_conforming_strings = on");
     const {rows}=await client.query(listSql);
-    const audit=compareLedger(manifest,rows);fail(audit.invalid.length===0,'MIGRATION_LEDGER_DRIFT');
+    const audit=compareLedger(manifest,rows,target.verifySource);fail(audit.invalid.length===0,'MIGRATION_LEDGER_DRIFT');
     if(rows.some(r=>r.path===path)){await client.query('COMMIT');return {path,status:'already_recorded'};}
+    fail(audit.next===path,'MIGRATION_OUT_OF_ORDER');
     // Explicit per-file replay only. No backfill or object-presence inference.
     await client.query(body);
     await client.query('INSERT INTO rticore_migration_control.applied(stream,path,version,sha256,source_sha) VALUES($1,$2,$3,$4,$5)',[id.stream,id.path,id.version,expectedSha,sourceSha]);
@@ -98,8 +107,24 @@ export async function applyReviewedMigration(client,{target,manifest,path,expect
 async function main(){
   const target=stagingConfig(process.env);
   const sourceSha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
-  fail(execFileSync('git',['status','--porcelain','--untracked-files=all','--','deployment/hostinger/migrations','sql/native-postgres','deployment/hostinger/native-migration-manifest.json','scripts/native-migration-ledger.mjs'],{encoding:'utf8'}).trim()==='','DIRTY_MIGRATION_SOURCE');
+  fail(sourceSha===target.sourceSha,'REVIEWED_SOURCE_SHA_MISMATCH');
+  fail(execFileSync('git',['status','--porcelain','--untracked-files=all','--','deployment/hostinger/migrations','sql/native-postgres','deployment/hostinger/native-migration-manifest.json','scripts/native-migration-ledger.mjs','scripts/native-migration-manifest.mjs','scripts/hostinger-schema-inventory.mjs','deployment/hostinger/native-migration-ledger-bootstrap.sql'],{encoding:'utf8'}).trim()==='','DIRTY_MIGRATION_SOURCE');
   const manifest=nativeMigrationManifest();
+  const ancestorCache=new Map(),sourceCache=new Map();
+  target.verifySource=({path,sha256,source_sha})=>{
+    try{
+      migrationIdentity(path);
+      if(!/^[a-f0-9]{40}$/.test(source_sha))return false;
+      if(!ancestorCache.has(source_sha)){
+        execFileSync('git',['merge-base','--is-ancestor',source_sha,sourceSha],{stdio:'ignore'});
+        ancestorCache.set(source_sha,true);
+      }
+      const key=source_sha+':'+path;
+      if(!sourceCache.has(key))sourceCache.set(key,digest(execFileSync('git',['show',key],{maxBuffer:16*1024*1024,stdio:['ignore','pipe','ignore']})));
+      return sourceCache.get(key)===sha256;
+    }catch{return false;}
+  };
+  fail(manifest.every(x=>target.verifySource({...x,source_sha:sourceSha})),'REVIEWED_MANIFEST_SOURCE_MISMATCH');
   const [action,path,expectedSha]=process.argv.slice(2);
   fail((action==='--status'&&!path)||(action==='--apply'&&path&&/^[a-f0-9]{64}$/.test(expectedSha||'')),'USE_STATUS_OR_EXPLICIT_PATH_AND_SHA256');
   const {default:pg}=await import('pg');
