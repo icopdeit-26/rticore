@@ -65,3 +65,31 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: test -f .next/BUILD_ID
+
+  production-only-build:
+    name: Hostinger production-only dependency build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Clean install without devDependencies (Hostinger reproduction)
+        run: |
+          node --version
+          npm --version
+          git rev-parse HEAD
+          npm ci --omit=dev --no-audit --no-fund
+      - name: Verify CSS plugins and TypeScript are installed
+        run: npm run test:runtime-compat
+      - name: Build from production dependencies only
+        run: npm run build
+      - name: Verify build output and unchanged dependency manifests
+        run: |
+          test -s .next/BUILD_ID
+          git diff --exit-code -- package.json package-lock.json
