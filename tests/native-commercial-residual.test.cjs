@@ -302,3 +302,12 @@ test('commercial binding workspace exposes canonical create/approve and current 
  assert.ok(f.queries.some(q=>q.sql.includes('rticore_catalog_boq_binding_valid(tenant_id,legal_entity_id,boq_id)')));
  const sales=scopedRegister('service-catalog',{role:'sales'});await sales.get('legal_entity_id=entity-a');assert.ok(!sales.queries.some(q=>q.sql.includes('rticore_catalog_boq_bindings')));
 });
+test('frozen pricing evidence rejects non-object calculations even with matching digest',async()=>{
+ for(const calculation of [null,undefined,[],[1],true,123,'{"method":"cost_plus"}']){
+  const f=fixture('pricing-engine',{row:{digest_valid:true,calculation_sha256:'a'.repeat(64),calculation,status:'draft'}});
+  assert.equal((await f.run()).status,409);
+ }
+ const valid=fixture('pricing-engine',{row:{digest_valid:true,calculation_sha256:'a'.repeat(64),calculation:{method:'cost_plus'},status:'draft'}});
+ assert.equal((await valid.run()).status,200);
+ assert.match(fs.readFileSync('src/app/erp/service-catalog/PricingEvidence.tsx','utf8'),/Array\.isArray\(b\.calculation\)/);
+});

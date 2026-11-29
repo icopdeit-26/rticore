@@ -19,6 +19,7 @@ export async function GET(req:Request){
    AND (rticore_catalog_finance_access(s.tenant_id,s.legal_entity_id,?,'make') OR rticore_catalog_finance_access(s.tenant_id,s.legal_entity_id,?,'approve'))`).bind(TENANT,entity,id,email,role,email,email).first<Record<string,unknown>>();
   erpAssert(row,'Snapshot tidak tersedia dalam scope',403);
   erpAssert(row.digest_valid===true&&typeof row.calculation_sha256==='string'&&/^[a-f0-9]{64}$/.test(row.calculation_sha256),'Integritas snapshot gagal',409);
+  erpAssert(row.calculation!==null&&typeof row.calculation==='object'&&!Array.isArray(row.calculation),'Bentuk kalkulasi snapshot tidak valid',409);
   return erpReply({success:true,legal_entity_id:entity,snapshot_id:id,status:row.status,calculation:row.calculation,calculation_sha256:row.calculation_sha256,read_only:true,automatic_posting:false});
  }catch(e){return erpError(e);}
 }
