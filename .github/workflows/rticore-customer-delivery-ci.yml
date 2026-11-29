@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   acceptance:
+    name: customer-delivery-cash-renewal-acceptance
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -19,7 +20,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run test:consolidation
-      - run: npm run build:cf
+      - run: npm run build:enterprise
         env:
           NEXT_TELEMETRY_DISABLED: '1'
       - run: npx playwright install --with-deps chromium

@@ -91,9 +91,9 @@ async function main(){
 }
 
 async function runAllTests(env){
-  // The real PostgreSQL integration is required in its dedicated service-backed Hostinger CI job.
- // This generic suite does not provision a disposable PostgreSQL service.
- const generalFiles=fs.readdirSync('tests').filter(name=>name.endsWith('.test.cjs')&&!browserFiles.includes(name)&&name!=='hostinger-postgres-server.test.cjs');
+  // These suites require the dedicated, guarded PostgreSQL service in operational-finance-outbox-ci.yml.
+  const postgresServiceFiles=new Set(['rticore-postgres-atomic-live.test.cjs','finance-entity-constraints-live.test.cjs','postgres-canonical-triggers-live.test.cjs','business-iam-postgres.test.cjs']);
+  const generalFiles=fs.readdirSync('tests').filter(name=>name.endsWith('.test.cjs')&&!browserFiles.includes(name)&&!postgresServiceFiles.has(name));
   const generalStatus=await runTests(generalFiles,env);
   // Reuse the local build but run browser files serially to avoid resource contention.
   const browserStatus=await runTests(browserFiles,env,['--test-concurrency=1']);

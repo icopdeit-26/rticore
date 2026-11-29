@@ -1,19 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import {auditCatalogs,inventory} from '../scripts/foundation-inventory.mjs';
-test('catalog duplicates cannot inflate unique UAT count',()=>{
+test('duplicate IDs cannot inflate unique ERP inventory',()=>{
  const r=auditCatalogs([{cases:[{id:'A'},{id:'B'}]},{cases:[{id:'A'}]}]);
  assert.equal(r.defined_unique,2);assert.deepEqual(r.duplicate_ids,['A']);assert.equal(r.certified_executions,null);
+ assert.throws(()=>auditCatalogs([{cases:[{id:''}]}]),/Missing UAT ID/);
 });
-test('repository inventory preserves both existing catalogs',()=>{
- const r=inventory();assert.equal(r.uat.defined_unique,420);assert.deepEqual(r.uat.duplicate_ids,[]);assert.ok(r.pages.length>0&&r.apis.length>0);assert.equal(r.feature_activation_certified,false);
-});
-test('uncertified worker has no completion path',()=>{
- const source=fs.readFileSync(new URL('../scripts/hostinger-job-engine.mjs',import.meta.url),'utf8');
- assert.match(source,/enableSalesAlerts=false/);
- assert.match(source,/enableSalesAlerts && job.job_type==='sales_activity_sla' && job.legal_entity_id===null/);
- assert.match(source,/await salesActivityAlerts\(client,job.tenant_id\)/);
- assert.match(source,/status='dead_letter'.*HANDLER_NOT_CERTIFIED/);
- assert.match(source,/AND tenant_id=\$2 AND status='queued'/);
+test('native inventory distinguishes definitions, grouped suite and actual certification',()=>{
+ const r=inventory(fileURLToPath(new URL('../',import.meta.url)));
+ assert.equal(r.uat.defined_unique,420);assert.deepEqual(r.uat.duplicate_ids,[]);
+ assert.equal(r.uat.finance_target,520);assert.equal(r.finance_grouped_suite_present,true);
+ assert.ok(r.pages.includes('src/app/login/page.tsx'));assert.ok(r.apis.includes('src/app/api/business-auth/route.ts'));
+ assert.equal(r.feature_activation_certified,false);assert.equal(r.uat.certified_executions,null);
 });

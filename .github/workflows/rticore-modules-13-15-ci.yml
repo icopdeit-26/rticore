@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   acceptance:
+    name: modules-13-15-acceptance
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -22,8 +23,8 @@ jobs:
         run: npm run test:consolidation
       - name: Live UAT target and human-session guard regression (offline)
         run: node --test tests/rticore-feasibility-live-access-guard.test.cjs
-      - name: Full regression and OpenNext Cloudflare package (never deploy)
-        run: npm run build:cf
+      - name: Full regression and native Hostinger build (never deploy)
+        run: npm run build:enterprise
         env:
           NEXT_TELEMETRY_DISABLED: '1'
       - run: npx playwright install --with-deps chromium

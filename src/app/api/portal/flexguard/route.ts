@@ -1,131 +1,50 @@
-import { authorizeBoQ, type D1DB } from '@/lib/boq-auth';
-import { readBoundedJSON } from '@/lib/bounded-json';
-import { TENANT } from '@/lib/sales-workflow';
-import { erpReply, erpError, erpAssert, erpOrigin, erpAtom, erpId, erpText } from '@/lib/erp-core';
-import {
-  computeFlexGuardWalletBalance,
-  sanitizeFlexGuardForCustomerPortal,
-  type FlexGuardLedgerEntry,
-} from '@/lib/flexguard-enterprise';
-
-export const dynamic = 'force-dynamic';
-
-/**
- * Section 7.7 FlexGuard Customer Portal API.
- * Strictly isolated to the customer's own authorized `customer_id` + `legal_entity_id`.
- * NEVER exposes internal cost rates, employee compensation, internal margins, or other customers' data.
- */
-async function resolvePortalGrant(db: D1DB, email: string, requestedCustomerId?: string | null) {
-  const grant = await db.prepare(
-    'SELECT id, legal_entity_id, customer_id, portal_role FROM rticore_flexguard_portal_grants WHERE tenant_id=? AND lower(portal_email)=? AND active=1'
-    + (requestedCustomerId ? ' AND customer_id=?' : '') + ' LIMIT 1',
-  ).bind(TENANT, email.toLowerCase(), ...(requestedCustomerId ? [requestedCustomerId] : [])).first<{
-    id: string; legal_entity_id: string; customer_id: string; portal_role: string;
-  }>();
-  return grant;
+import {getRuntimeEnv} from '@/lib/runtime-env';
+import type {D1DB} from '@/lib/boq-auth';
+import {erpAssert,erpReply,erpError,erpId,erpText} from '@/lib/erp-core';
+import {readBoundedJSON} from '@/lib/bounded-json';
+import {nativeRequestOriginAllowed} from '@/lib/native-session';
+import {portalEnabled,portalKey,portalSession} from '@/lib/flexguard-portal-auth';
+import {TENANT} from '@/lib/sales-workflow';
+export const dynamic='force-dynamic';
+async function identity(req:Request){
+ erpAssert(portalEnabled(),'Portal belum diaktifkan',503);portalKey();
+ const {RTICORE_DB:db}=await getRuntimeEnv<{RTICORE_DB:D1DB}>();
+ const email=await portalSession(db,req);erpAssert(email,'Portal MFA diperlukan',401);
+ return {db,email};
 }
-
-export async function GET(req: Request) {
-  const a = await authorizeBoQ(req);
-  if (!a.ok) return a.response;
-  const { db, email } = a.identity;
-  try {
-    const requestedCustomerId = new URL(req.url).searchParams.get('customer_id');
-    const grant = await resolvePortalGrant(db, email, requestedCustomerId);
-    erpAssert(grant, 'Akses Customer Portal FlexGuard ditolak atau lintas pelanggan tidak diizinkan', 403);
-
-    const [lots, ledger, requests] = await Promise.all([
-      db.prepare('SELECT id, wallet_id, contract_id, lot_code, lot_kind, credits_total, issued_at, expires_at, status FROM rticore_flexguard_credit_lots WHERE tenant_id=? AND legal_entity_id=? AND customer_id=? ORDER BY expires_at ASC LIMIT 100')
-        .bind(TENANT, grant.legal_entity_id, grant.customer_id).all(),
-      db.prepare('SELECT id, wallet_id, contract_id, service_request_id, transaction_type, credit_amount, reference_code, approval_status, reason, created_at FROM rticore_flexguard_enterprise_ledger WHERE tenant_id=? AND legal_entity_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 200')
-        .bind(TENANT, grant.legal_entity_id, grant.customer_id).all<FlexGuardLedgerEntry & Record<string, unknown>>(),
-      db.prepare('SELECT id, request_number, service_category, service_tier, title, scope_description, priority, status, estimated_credits, reserved_credits, consumed_credits, deliverable_document_id, customer_accepted_at, created_at FROM rticore_flexguard_service_requests WHERE tenant_id=? AND legal_entity_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 100')
-        .bind(TENANT, grant.legal_entity_id, grant.customer_id).all(),
-    ]);
-
-    const balance = computeFlexGuardWalletBalance(ledger.results);
-
-    return erpReply(sanitizeFlexGuardForCustomerPortal({
-      success: true,
-      customer_id: grant.customer_id,
-      portal_role: grant.portal_role,
-      balance,
-      credit_lots: lots.results,
-      history: ledger.results,
-      service_requests: requests.results,
-      monthly_statement: {
-        generated_at: new Date().toISOString(),
-        customer_id: grant.customer_id,
-        purchased_credits: balance.purchasedCredits,
-        reserved_credits: balance.reservedCredits,
-        consumed_credits: balance.consumedCredits,
-        available_credits: balance.availableCredits,
-        expired_credits: balance.expiredCredits,
-      },
-    }));
-  } catch (e) {
-    return erpError(e);
-  }
+async function scope(db:D1DB,email:string,entity:string,wallet:string){
+ const g=await db.prepare('SELECT rticore_native_fg_portal_allowed(?,?,?,?) AS allowed').bind(TENANT,entity,wallet,email).first<{allowed:boolean}>();
+ erpAssert(g?.allowed===true,'Akses wallet ditolak',403);
 }
-
-export async function POST(req: Request) {
-  const a = await authorizeBoQ(req);
-  if (!a.ok) return a.response;
-  const { db, email } = a.identity;
-  try {
-    erpOrigin(req);
-    const v = (await readBoundedJSON(req, 16000)) as Record<string, unknown>;
-    const grant = await resolvePortalGrant(db, email, typeof v.customer_id === 'string' ? v.customer_id : null);
-    erpAssert(grant, 'Akses Customer Portal FlexGuard ditolak', 403);
-    const action = String(v.action || '');
-
-    if (action === 'submit_service_request') {
-      erpAssert(erpId(v.contract_id) && erpId(v.wallet_id) && erpText(v.title, 5, 200) && erpText(v.scope_description, 12, 3000), 'Kontrak, wallet, judul, dan scope wajib');
-      const id = crypto.randomUUID();
-      const reqNum = `PORTAL-${id.slice(0, 8).toUpperCase()}`;
-      await erpAtom(
-        a.identity, '1=1', [],
-        [
-          db.prepare(
-            `INSERT INTO rticore_flexguard_service_requests(
-              id,tenant_id,legal_entity_id,customer_id,contract_id,wallet_id,request_number,
-              service_category,service_tier,title,scope_description,emergency_flag,priority,status,requested_by,updated_by
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'submitted',?,?)`,
-          ).bind(
-            id, TENANT, grant.legal_entity_id, grant.customer_id, v.contract_id as string, v.wallet_id as string,
-            reqNum, String(v.service_category || 'web_app_pentest'), String(v.service_tier || 'standard_analyst'),
-            String(v.title).trim(), String(v.scope_description).trim(), v.emergency_flag ? 1 : 0,
-            v.emergency_flag ? 'emergency' : 'normal', email, email,
-          ),
-        ],
-        'flexguard_portal', id, 'PORTAL_SR_SUBMITTED', { customer_id: grant.customer_id, request_number: reqNum },
-      );
-      return erpReply({ success: true, id, request_number: reqNum, status: 'submitted' }, 201);
-    }
-
-    if (action === 'approve_scope' || action === 'accept_delivery') {
-      erpAssert(erpId(v.request_id), 'request_id wajib');
-      const sr = await db.prepare('SELECT id, customer_id, legal_entity_id, status, version FROM rticore_flexguard_service_requests WHERE tenant_id=? AND id=?')
-        .bind(TENANT, v.request_id as string).first<{ id: string; customer_id: string; legal_entity_id: string; status: string; version: number }>();
-      erpAssert(sr && sr.customer_id === grant.customer_id && sr.legal_entity_id === grant.legal_entity_id, 'Service request bukan milik pelanggan ini', 403);
-      const expected = action === 'approve_scope' ? 'credit_quoted' : 'qa_passed';
-      const target = action === 'approve_scope' ? 'customer_approved' : 'customer_accepted';
-      erpAssert(sr.status === expected, `Status saat ini '${sr.status}' tidak dapat diubah ke '${target}'`, 409);
-
-      await erpAtom(
-        a.identity, '1=1', [],
-        [
-          db.prepare("UPDATE rticore_flexguard_service_requests SET status=?, customer_accepted_by=CASE WHEN ?='customer_accepted' THEN ? ELSE customer_accepted_by END, customer_accepted_at=CASE WHEN ?='customer_accepted' THEN CURRENT_TIMESTAMP ELSE customer_accepted_at END, version=version+1, updated_by=?, updated_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND id=? AND version=?")
-            .bind(target, target, email, target, email, TENANT, sr.id, sr.version),
-        ],
-        'flexguard_portal', sr.id, action === 'approve_scope' ? 'PORTAL_SCOPE_APPROVED' : 'PORTAL_DELIVERY_ACCEPTED',
-        { customer_id: grant.customer_id },
-      );
-      return erpReply({ success: true, id: sr.id, status: target });
-    }
-
-    return erpReply({ success: false, message: 'Action Customer Portal tidak dikenali' }, 422);
-  } catch (e) {
-    return erpError(e);
-  }
+export async function GET(req:Request){
+ try{
+ const {db,email}=await identity(req);const u=new URL(req.url);const entity=u.searchParams.get('legal_entity_id'),wallet=u.searchParams.get('wallet_id');
+ erpAssert([...u.searchParams.keys()].every(k=>['legal_entity_id','wallet_id'].includes(k))&&['legal_entity_id','wallet_id'].every(k=>u.searchParams.getAll(k).length<=1),'Parameter portal ambigu');
+ if(!entity&&!wallet){
+  const rows=await db.prepare("SELECT g.legal_entity_id,g.wallet_id,w.contract_id,a.legal_name FROM rticore_native_fg_portal_grant g JOIN rticore_flexguard_wallets w ON w.tenant_id=g.tenant_id AND w.id=g.wallet_id JOIN rticore_sales_accounts a ON a.tenant_id=w.tenant_id AND a.id=w.customer_id WHERE g.tenant_id=? AND g.email=? AND g.status='approved' AND rticore_native_fg_portal_allowed(g.tenant_id,g.legal_entity_id,g.wallet_id,g.email) ORDER BY g.wallet_id LIMIT 100").bind(TENANT,email).all();
+  erpAssert(rows.success,'Register wallet tidak tersedia',503);
+  return erpReply({success:true,wallets:rows.results});
+ }
+ erpAssert(erpId(entity)&&erpId(wallet),'Wallet wajib');await scope(db,email,entity,wallet);
+ const lots=await db.prepare("SELECT l.id,l.expires_at,coalesce((SELECT sum(e.available_delta) FROM rticore_flexguard_enterprise_ledger e WHERE e.tenant_id=l.tenant_id AND e.legal_entity_id=l.legal_entity_id AND e.wallet_id=l.wallet_id AND e.lot_id=l.id),0) AS available,coalesce((SELECT sum(e.reserved_delta) FROM rticore_flexguard_enterprise_ledger e WHERE e.tenant_id=l.tenant_id AND e.legal_entity_id=l.legal_entity_id AND e.wallet_id=l.wallet_id AND e.lot_id=l.id),0) AS reserved FROM rticore_flexguard_credit_lots l WHERE l.tenant_id=? AND l.legal_entity_id=? AND l.wallet_id=? ORDER BY l.expires_at,l.id LIMIT 201").bind(TENANT,entity,wallet).all();
+ const requests=await db.prepare('SELECT id,request_code,title,scope_summary,status,version,quoted_credits FROM rticore_native_fg_service_request WHERE tenant_id=? AND legal_entity_id=? AND wallet_id=? ORDER BY created_at DESC,id LIMIT 201').bind(TENANT,entity,wallet).all();
+ const submissions=await db.prepare('SELECT id,kind,request_id,request_version,notes,recorded_at FROM rticore_native_fg_portal_submission WHERE tenant_id=? AND legal_entity_id=? AND wallet_id=? AND email=? ORDER BY recorded_at DESC LIMIT 201').bind(TENANT,entity,wallet,email).all();
+ erpAssert([lots,requests,submissions].every(x=>x.success),'Register portal tidak tersedia',503);
+ return erpReply({success:true,lots:lots.results.slice(0,200),requests:requests.results.slice(0,200),submissions:submissions.results.slice(0,200),truncated:[lots,requests,submissions].some(x=>x.results.length>200),automatic_posting:false});
+ }catch(e){return erpError(e);}
+}
+export async function POST(req:Request){
+ try{
+ erpAssert(nativeRequestOriginAllowed(req,process.env.RTICORE_PUBLIC_ORIGIN||''),'Origin ditolak',403);
+ const {db,email}=await identity(req);const v=await readBoundedJSON(req,4000) as Record<string,unknown>;
+ erpAssert(erpId(v.legal_entity_id)&&erpId(v.wallet_id)&&erpText(v.notes,12,1000)&&erpText(v.idempotency_key,16,128),'Data tidak valid');
+ erpAssert(typeof v.kind==='string'&&['service_request','quote_acceptance','delivery_acceptance'].includes(v.kind),'Action tidak valid');
+ const service=v.kind==='service_request';erpAssert(service||(erpId(v.request_id)&&typeof v.request_version==='number'&&Number.isSafeInteger(v.request_version)&&v.request_version>0),'Request version wajib');
+ await scope(db,email,v.legal_entity_id,v.wallet_id);
+ const id=crypto.randomUUID();
+ // INSERT is scoped again by a database trigger; no ledger or service status mutation.
+ const written=await db.prepare('INSERT INTO rticore_native_fg_portal_submission(id,tenant_id,legal_entity_id,wallet_id,email,kind,request_id,request_version,notes,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id').bind(id,TENANT,v.legal_entity_id,v.wallet_id,email,v.kind,service?null:String(v.request_id),service?null:Number(v.request_version),v.notes.trim(),v.idempotency_key).all<{id:string}>();
+ erpAssert(written.success&&written.results.length===1&&written.results[0].id===id,'Penerimaan portal belum tercatat',503);
+ return erpReply({success:true,id,automatic_posting:false,internal_review_required:true},201);
+ }catch(e){return erpError(e);}
 }

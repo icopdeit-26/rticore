@@ -1,15 +1,32 @@
+import { fileURLToPath } from 'node:url';
+
+const sourceRoot = fileURLToPath(new URL('./src/', import.meta.url));
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
+  // Baseline browser hardening; full script CSP requires separate nonce/browser acceptance.
+  async headers() {
+    return [{ source: '/:path*', headers: [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'X-Frame-Options', value: 'DENY' },
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
+      { key: 'Referrer-Policy', value: 'no-referrer' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+      { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+    ] }];
+  },
   // Shared hosting exposes host CPUs but imposes a much smaller thread quota.
   experimental: {
     cpus: 1,
     workerThreads: false,
     staticGenerationMaxConcurrency: 1,
-    webpackMemoryOptimizations: true,
   },
   serverExternalPackages: ['unpdf'],
   webpack: (config, { isServer }) => {
+    // Explicit absolute alias matches tsconfig; preserve Next's built-in aliases.
+    config.resolve.alias = { ...config.resolve.alias, '@': sourceRoot };
     if (!isServer) {
       config.resolve.fallback = {
         ...config.resolve.fallback,

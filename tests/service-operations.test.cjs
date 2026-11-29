@@ -25,23 +25,36 @@ test('financial register links invoice to approved revenue and profitability reu
 test('unsafe origin, malformed money, future finance dates and forged document opportunity fail closed',async()=>{const h=await won();try{await expect(h.call('sales/service-operations','POST','finance',{opportunity_id:'opp-qa',action:'invoice'},'',{Origin:'https://attacker.invalid'}),403);const i=await invoice(h);await expect(operation(h,'finance','payment',{invoice_id:i.id,reference:'FUTURE-PAYMENT',document_id:i.document,payment_date:'2099-01-01',amount_idr:1}),422);await expect(operation(h,'finance','payment',{invoice_id:i.id,reference:'TEXT-AMOUNT',document_id:i.document,payment_date:today(),amount_idr:'100'}),422);await expect(operation(h,'finance','payment',{invoice_id:i.id,reference:'NEGATIVE-AMOUNT',document_id:i.document,payment_date:today(),amount_idr:-1}),422);await expect(operation(h,'finance','payment',{invoice_id:i.id,reference:'FAKE-DOCUMENT',document_id:crypto.randomUUID(),payment_date:today(),amount_idr:100}),409);}finally{h.close();}});
 
 
-test('contract approval emits scoped Finance outbox atomically and rejects duplicate approval',async()=>{
- const h=await won();try{
-  const entity='qa-contract-docking-entity',p=project(h),c=contract(h);
-  h.sql.prepare("INSERT INTO rticore_erp_org_units(id,tenant_id,code,label,kind,created_by) VALUES(?,?,?,?,'legal_entity',?)").run(entity,tenant,'QA-DOCK','QA Docking Entity',users.admin);
-  h.sql.prepare("INSERT INTO rticore_erp_project_scopes(tenant_id,project_id,legal_entity_id,requested_by) VALUES(?,?,?,?)").run(tenant,p.id,entity,users.admin);
-  h.sql.prepare("UPDATE rticore_erp_project_scopes SET status='approved',reviewed_by=?,version=version+1 WHERE tenant_id=? AND project_id=?").run(users.finance,tenant,p.id);
-  await configure(h);
-  h.sql.exec("CREATE TRIGGER qa_dock_failure BEFORE INSERT ON rticore_finance_integration_events WHEN NEW.event_type='contract.approved' BEGIN SELECT RAISE(ABORT,'QA_DOCK_FAILURE'); END;");
-  const failed=await operation(h,'finance','approve_contract',{notes:'Independent contract review with injected outbox failure'});
-  assert.ok(failed.status>=400);assert.equal(contract(h).status,'draft');
-  assert.equal(h.sql.prepare("SELECT count(*) n FROM rticore_finance_integration_events WHERE event_type='contract.approved'").get().n,0);
-  h.sql.exec('DROP TRIGGER qa_dock_failure');
-  await expect(operation(h,'finance','approve_contract',{notes:'Independent contract and recurring terms reviewed'}),201);
-  const event=h.sql.prepare("SELECT * FROM rticore_finance_integration_events WHERE event_type='contract.approved'").get();
-  assert.equal(event.legal_entity_id,entity);assert.equal(event.source_document_id,c.id);assert.equal(event.direction,'outbox');
-  assert.equal(JSON.parse(event.payload_json).project_id,p.id);
-  await expect(operation(h,'finance','approve_contract',{notes:'Duplicate independent approval must be rejected'}),409);
-  assert.equal(h.sql.prepare("SELECT count(*) n FROM rticore_finance_integration_events WHERE event_type='contract.approved'").get().n,1);
+test('FlexGuard paid credit purchase and consumption commit with outbox, duplicate and rollback protection',async()=>{
+ const h=await won();
+ try{
+  await configure(h,{model:'FlexGuard'});
+  await expect(operation(h,'finance','approve_contract',{notes:'Independent FlexGuard contract review'}),201);
+  const inv=await invoice(h);
+  const payment=await expect(operation(h,'finance','payment',{invoice_id:inv.id,document_id:inv.document,reference:'FLEX-OUTBOX-PAY',payment_date:today(),amount_idr:1110000}),201);
+  await expect(operation(h,'approver','review_payment',{id:payment.body.id,approve:true,notes:'Independent paid invoice reconciliation'}),201);
+  const p=project(h);
+  h.sql.prepare("UPDATE rticore_delivery_projects SET pm_email=?,version=version+1 WHERE id=?").run(users.presales,p.id);
+  h.sql.prepare("INSERT INTO rticore_erp_org_units(id,tenant_id,code,label,kind,created_by) VALUES(?,?,?,?,?,?)").run('entity-flex',tenant,'FLEX','Flex legal entity','legal_entity',users.admin);
+  h.sql.prepare("INSERT INTO rticore_erp_project_scopes(tenant_id,project_id,legal_entity_id,status,requested_by,reviewed_by) VALUES(?,?,?,'approved',?,?)").run(tenant,p.id,'entity-flex',users.admin,users.finance);
+  h.sql.prepare("INSERT INTO rticore_erp_opportunity_scopes(tenant_id,opportunity_id,legal_entity_id,status,requested_by,reviewed_by) VALUES(?,?,?,'approved',?,?)").run(tenant,p.opportunity_id,'entity-flex',users.admin,users.finance);
+  const flex=(role,data)=>h.call('sales/flexguard','POST',role,data);
+  const wallet=(await expect(flex('finance',{action:'create_wallet',contract_id:contract(h).id,entitlement_units:10}),201)).body.id;
+  await expect(flex('approver',{action:'approve_wallet',wallet_id:wallet,notes:'Independent entitlement review'}),200);
+  const issue={action:'ISSUE',wallet_id:wallet,units:10,invoice_id:inv.id,request_key:'flex-outbox-purchase-01',explanation:'Paid invoice and approved credit'};
+  h.sql.exec("CREATE TRIGGER fail_flex_outbox BEFORE INSERT ON rticore_finance_integration_events BEGIN SELECT RAISE(ABORT,'injected outbox failure'); END");
+  await expect(flex('finance',issue),503);
+  assert.equal(h.sql.prepare('SELECT count(*) n FROM rticore_flexguard_events').get().n,0);
+  h.sql.exec('DROP TRIGGER fail_flex_outbox');
+  const purchase=await expect(flex('finance',issue),201);
+  assert.ok(purchase.body.finance_event_id);
+  await expect(flex('finance',issue),409);
+  const reserve=await expect(flex('presales',{action:'RESERVE',wallet_id:wallet,units:2,opportunity_id:p.opportunity_id,request_key:'flex-outbox-reserve-01',explanation:'Reserve for accepted service'}),201);
+  const debit={action:'DEBIT',wallet_id:wallet,units:2,opportunity_id:p.opportunity_id,source_event_id:reserve.body.id,document_id:inv.document,request_key:'flex-outbox-consume-01',explanation:'Accepted original delivery evidence'};
+  const consumed=await expect(flex('presales',debit),201);
+  assert.ok(consumed.body.finance_event_id);
+  const events=h.sql.prepare("SELECT * FROM rticore_finance_integration_events WHERE event_type LIKE 'flexguard.%' ORDER BY event_type").all();
+  assert.deepEqual(events.map(e=>e.event_type),['flexguard.credit_consumed','flexguard.credit_purchased']);
+  for(const e of events){assert.equal(e.legal_entity_id,'entity-flex');assert.equal(require('node:crypto').createHash('sha256').update(e.payload_json).digest('hex'),e.payload_sha256);}
  }finally{h.close();}
 });

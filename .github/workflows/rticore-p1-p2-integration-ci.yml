@@ -23,8 +23,8 @@ jobs:
         run: npm run test:sales && npm run test:marketing && npm run test:sales-transactions && npm run test:rticore-negative && npm run test:consolidation
       - name: TypeScript
         run: npm run typecheck
-      - name: Cloudflare production bundle and document regressions
-        run: npm run build:cf
+      - name: Native production build and document regressions
+        run: npm run build:enterprise
         env:
           NEXT_TELEMETRY_DISABLED: '1'
       - name: Install test browser

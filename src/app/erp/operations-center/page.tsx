@@ -1,169 +1,76 @@
 'use client';
+import BackupDrills from './BackupDrills';
+import FeatureGovernance from './FeatureGovernance';
+import ExecutiveSummary from './ExecutiveSummary';
+import FinanceDocking from './FinanceDocking';
+import {useEffect,useRef,useState,type FormEvent} from 'react';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
-
-type OpsData = {
-  background_jobs: Array<{ id: string; job_type: string; status: string; attempts: number; max_attempts: number; idempotency_key: string; created_at: string }>;
-  backup_drills: Array<{ id: string; environment_name: string; backup_kind: string; rpo_minutes: number; rto_minutes: number; restore_verified: number; reconciliation_passed: number; created_at: string }>;
-  feature_flags: Array<{ id: string; flag_key: string; enabled: number; rollout_scope: string; status: string }>;
-  unified_audit_events: Array<{ id: string; area: string; entity_id: string; action: string; actor_email: string; created_at: string }>;
-};
-
-type ApprovalItem = { id: string; module: string; ref: string; title: string; maker: string; action_route: string; created_at: string };
-
-export default function EnterpriseOperationsCenterPage() {
-  const [data, setData] = useState<OpsData | null>(null);
-  const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<'approvals' | 'jobs' | 'drills' | 'flags' | 'audit'>('approvals');
-  const [jobType, setJobType] = useState('finance_outbox_dispatch');
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const [opsRes, appRes] = await Promise.all([
-        fetch('/api/erp/operations-jobs', { cache: 'no-store' }),
-        fetch('/api/erp/enterprise-approvals', { cache: 'no-store' }),
-      ]);
-      const opsJson = await opsRes.json();
-      if (!opsRes.ok || !opsJson.success) throw new Error(opsJson.message || 'Gagal memuat Operations Center');
-      setData(opsJson);
-      if (appRes.ok) {
-        const appJson = await appRes.json();
-        if (appJson.success) setApprovals(appJson.queue || []);
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Gagal memuat Operations Center');
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  async function enqueueJob() {
-    setNotice(null); setError(null);
-    const res = await fetch('/api/erp/operations-jobs', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'enqueue_job', job_type: jobType, idempotency_key: `manual-${jobType}-${Date.now()}` }),
-    });
-    const j = await res.json();
-    if (!res.ok || !j.success) setError(j.message || 'Gagal menjadwalkan job');
-    else { setNotice(`Background job '${jobType}' masuk antrian (${j.id.slice(0, 8)}).`); await load(); }
-  }
-
-  async function retryJob(jobId: string) {
-    setNotice(null); setError(null);
-    const res = await fetch('/api/erp/operations-jobs', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'retry_dead_letter', job_id: jobId }),
-    });
-    const j = await res.json();
-    if (!res.ok || !j.success) setError(j.message || 'Gagal retry job');
-    else { setNotice('Job dikembalikan ke status queued.'); await load(); }
-  }
-
-  return (
-    <div className="space-y-6 p-4 md:p-6">
-      <div className="rounded-2xl bg-[#050505] p-6 text-white shadow-sm border-b-4 border-[#2B124C]">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#C0C0C0]">M30 · System Operations, Governance &amp; Enterprise SoD Approvals</p>
-        <h1 className="mt-1 text-2xl font-bold">Operations Center, Enterprise Approval Inbox, Durable Jobs, DR Drills &amp; Audit Explorer</h1>
-      </div>
-
-      {error && <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
-      {notice && <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
-
-      <div className="flex flex-wrap gap-2 border-b pb-2">
-        {(['approvals', 'jobs', 'drills', 'flags', 'audit'] as const).map(t => (
-          <button key={t} type="button" onClick={() => setTab(t)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === t ? 'bg-[#2B124C] text-white' : 'bg-slate-100 text-slate-700'}`}>
-            {t === 'approvals' ? `SoD Approval Inbox (${approvals.length})` : t === 'jobs' ? `Background Jobs (${data?.background_jobs.length ?? 0})` : t === 'drills' ? `Backup/DR Drills (${data?.backup_drills.length ?? 0})` : t === 'flags' ? `Feature Flags (${data?.feature_flags.length ?? 0})` : `Unified Audit (${data?.unified_audit_events.length ?? 0})`}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'approvals' && (
-        <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-base font-bold">Unified Enterprise SoD Approval Inbox (Excluding Own Submissions)</h2>
-          {approvals.length === 0 ? (
-            <p className="text-sm text-slate-500">Tidak ada item approval lintas modul yang menunggu keputusan independen Anda saat ini.</p>
-          ) : (
-            <table className="w-full text-left text-xs">
-              <thead className="border-b bg-slate-50"><tr><th className="p-2">Module</th><th className="p-2">Ref</th><th className="p-2">Title</th><th className="p-2">Maker</th><th className="p-2">Open</th></tr></thead>
-              <tbody className="divide-y">
-                {approvals.map(a => (
-                  <tr key={`${a.module}-${a.id}`}>
-                    <td className="p-2 uppercase font-bold text-[#2B124C]">{a.module}</td>
-                    <td className="p-2 font-mono">{a.ref}</td>
-                    <td className="p-2">{a.title}</td>
-                    <td className="p-2">{a.maker}</td>
-                    <td className="p-2"><Link href={a.action_route} className="font-semibold text-[#2B124C] underline">Review →</Link></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
-
-      {data && tab === 'jobs' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-white p-4 shadow-sm">
-            <select value={jobType} onChange={e => setJobType(e.target.value)} className="rounded-lg border px-3 py-2 text-xs font-semibold">
-              {['finance_outbox_dispatch', 'flexguard_expiry_scan', 'sla_breach_monitor', 'sales_activity_sla', 'backup_verification', 'report_generation', 'renewal_signal_scan'].map(j => <option key={j} value={j}>{j}</option>)}
-            </select>
-            <button type="button" onClick={() => void enqueueJob()} className="rounded-lg bg-[#2B124C] px-4 py-2 text-xs font-bold text-white">Enqueue Durable Job</button>
-          </div>
-          <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b bg-slate-50"><tr><th className="p-2">Job Type</th><th className="p-2">Idempotency Key</th><th className="p-2">Attempts</th><th className="p-2">Status</th><th className="p-2">Action</th></tr></thead>
-              <tbody className="divide-y">
-                {data.background_jobs.map(j => (
-                  <tr key={j.id}>
-                    <td className="p-2 font-semibold">{j.job_type}</td>
-                    <td className="p-2 font-mono">{j.idempotency_key}</td>
-                    <td className="p-2">{j.attempts}/{j.max_attempts}</td>
-                    <td className="p-2 uppercase font-bold">{j.status}</td>
-                    <td className="p-2">{(j.status === 'dead_letter' || j.status === 'failed') && <button type="button" onClick={() => void retryJob(j.id)} className="rounded bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white">Retry</button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {data && tab === 'drills' && (
-        <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b bg-slate-50"><tr><th className="p-2">Environment</th><th className="p-2">Kind</th><th className="p-2">RPO / RTO</th><th className="p-2">Verified</th><th className="p-2">Reconciled</th></tr></thead>
-            <tbody className="divide-y">
-              {data.backup_drills.map(d => <tr key={d.id}><td className="p-2 font-semibold">{d.environment_name}</td><td className="p-2">{d.backup_kind}</td><td className="p-2 font-mono">{d.rpo_minutes}m / {d.rto_minutes}m</td><td className="p-2">{d.restore_verified ? 'YES' : 'PENDING'}</td><td className="p-2">{d.reconciliation_passed ? 'PASS' : 'PENDING'}</td></tr>)}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {data && tab === 'flags' && (
-        <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b bg-slate-50"><tr><th className="p-2">Flag Key</th><th className="p-2">Scope</th><th className="p-2">Enabled</th><th className="p-2">Status</th></tr></thead>
-            <tbody className="divide-y">
-              {data.feature_flags.map(f => <tr key={f.id}><td className="p-2 font-mono font-semibold">{f.flag_key}</td><td className="p-2">{f.rollout_scope}</td><td className="p-2 font-bold">{f.enabled ? 'ON' : 'OFF'}</td><td className="p-2 uppercase">{f.status}</td></tr>)}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {data && tab === 'audit' && (
-        <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b bg-slate-50"><tr><th className="p-2">Area</th><th className="p-2">Action</th><th className="p-2">Entity ID</th><th className="p-2">Actor</th><th className="p-2">Timestamp</th></tr></thead>
-            <tbody className="divide-y">
-              {data.unified_audit_events.map(ev => <tr key={ev.id}><td className="p-2 font-semibold">{ev.area}</td><td className="p-2 font-mono">{ev.action}</td><td className="p-2 font-mono">{ev.entity_id.slice(0, 12)}</td><td className="p-2">{ev.actor_email}</td><td className="p-2">{ev.created_at}</td></tr>)}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
+type Job={id:string;kind:string;status:string;attempts:number;max_attempts:number;due_at:string;last_reason:string|null;created_at:string};
+type Attempt={event_id:string;attempt_no:number;outcome:string;reason_code:string|null;attempted_at:string};
+type Recovery={id:string;job_id:string;requested_by:string;reason:string;prior_attempts:number|null;status:string;reviewed_by:string|null;review_notes:string|null};
+type Result={success:true;role:string;jobs:Job[];attempts:Attempt[];recoveries:Recovery[];truncated:boolean;automatic_posting:false};
+const show=(v:unknown)=>v===null||v===undefined?'—':String(v);
+export default function OperationsCenter(){
+ const [entity,setEntity]=useState('');
+ const [result,setResult]=useState<Result|null>(null);
+ const [loadedEntity,setLoadedEntity]=useState('');
+ const [error,setError]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [notes,setNotes]=useState('');
+ const [mutation,setMutation]=useState(false);
+ const request=useRef<AbortController|null>(null);
+ useEffect(()=>()=>request.current?.abort(),[]);
+ async function load(e?:FormEvent<HTMLFormElement>){
+  e?.preventDefault();request.current?.abort();
+  const id=entity.trim();setResult(null);setLoadedEntity('');setError('');
+  if(!id){setError('Legal Entity ID wajib diisi.');setBusy(false);return;}
+  const controller=new AbortController();request.current=controller;setBusy(true);
+  try{
+   const response=await fetch('/api/erp/operations-jobs?'+new URLSearchParams({legal_entity_id:id}),{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+   if(!response.ok)throw new Error(response.status===401||response.status===403?'Akses ditolak atau sesi berakhir.':response.status===503?'Native runtime belum tersedia.':'Gagal mengambil data operations.');
+   const body=await response.json();
+   if(body.success!==true||!Array.isArray(body.jobs)||!Array.isArray(body.attempts)||!Array.isArray(body.recoveries)||body.automatic_posting!==false)throw new Error('Respons operations tidak valid.');
+   if(!controller.signal.aborted){setResult(body);setLoadedEntity(id);}
+  }catch(err){if(!controller.signal.aborted)setError(err instanceof Error?err.message:'Gagal mengambil data.');}
+  finally{if(!controller.signal.aborted)setBusy(false);}
+ }
+ async function recovery(action:'request'|'approve'|'reject',job_id:string,request_id?:string){
+  if(mutation||busy||!loadedEntity||notes.trim().length<12)return;
+  setMutation(true);setError('');
+  try{
+   const response=await fetch('/api/erp/operations-jobs',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,job_id,request_id,legal_entity_id:loadedEntity,notes:notes.trim()})});
+   const body=await response.json();
+   if(!response.ok||body.success!==true||body.automatic_posting!==false)throw new Error('Recovery ditolak; periksa scope, status, dan kewenangan.');
+   setNotes('');await load();
+  }catch(err){setError(err instanceof Error?err.message:'Recovery gagal.');}
+  finally{setMutation(false);}
+ }
+ return <main className="mx-auto max-w-7xl space-y-5 p-4 md:p-8">
+  <header><h1 className="text-2xl font-bold">Operations Center</h1><p className="mt-2 text-sm">Monitor antrean maintenance FlexGuard dan percobaan integrasi Finance berdasarkan legal entity yang disetujui. Recovery dead-letter memerlukan permintaan Finance dan keputusan Approver yang independen; tidak mengaktifkan posting jurnal otomatis.</p></header>
+  <form onSubmit={load} className="flex flex-wrap items-end gap-3 rounded-xl border p-4">
+   <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">Legal Entity ID<input required disabled={mutation} maxLength={128} value={entity} onChange={e=>{request.current?.abort();setEntity(e.target.value);setResult(null);setLoadedEntity('');setError('');setBusy(false);}} className="rounded border bg-transparent p-2"/></label>
+   <button type="submit" disabled={busy||mutation||!entity.trim()} className="rounded bg-slate-800 px-4 py-2 text-white disabled:opacity-50">{busy?'Memuat…':'Muat / Refresh'}</button>
+  </form>
+  {error&&<p role="alert" className="rounded border border-red-500 p-3 text-sm">{error}</p>}
+  {result&&<section aria-live="polite" className="space-y-4">
+   <ExecutiveSummary key={loadedEntity} entity={loadedEntity}/>
+   {['finance','approver'].includes(result.role)&&<FinanceDocking key={loadedEntity} entity={loadedEntity}/>}
+   <BackupDrills key={loadedEntity} entity={loadedEntity} role={result.role}/>
+   {['admin','approver'].includes(result.role)&&<FeatureGovernance key={loadedEntity} entity={loadedEntity} role={result.role}/>}
+   <p className="text-sm">Scope: {loadedEntity}{result.truncated?' — hasil dibatasi 200 baris per register.':''}</p>
+   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{['queued','running','succeeded','dead_letter'].map(status=><div key={status} className="rounded-lg border p-3"><p className="text-sm">{status} (daftar dimuat)</p><p className="text-xl font-bold">{result.jobs.filter(j=>j.status===status).length}</p></div>)}</div>
+   <section className="overflow-x-auto rounded-lg border p-3"><h2 className="mb-3 font-semibold">Native job queue (hasil dimuat)</h2>
+   {result.jobs.length===0?<p className="text-sm">Tidak ada job pada scope ini.</p>:<table className="w-full text-left text-sm"><thead><tr>{['ID','Jenis','Status','Attempts','Due','Reason'].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{result.jobs.map(j=><tr key={j.id} className="border-t">{[j.id,j.kind,j.status,`${j.attempts}/${j.max_attempts}`,j.due_at,j.last_reason].map((v,i)=><td key={i} className="p-2">{show(v)}</td>)}</tr>)}</tbody></table>}</section>
+   <section className="overflow-x-auto rounded-lg border p-3"><h2 className="mb-3 font-semibold">Latest finance integration retry attempts</h2>
+   {result.attempts.length===0?<p className="text-sm">Tidak ada percobaan tercatat pada scope ini.</p>:<table className="w-full text-left text-sm"><thead><tr>{['Event','Attempt','Outcome','Reason','Time'].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{result.attempts.map(a=><tr key={a.event_id+':'+a.attempt_no} className="border-t">{[a.event_id,a.attempt_no,a.outcome,a.reason_code,a.attempted_at].map((v,i)=><td key={i} className="p-2">{show(v)}</td>)}</tr>)}</tbody></table>}</section>
+   <section className="space-y-3 rounded-lg border p-4">
+    <h2 className="font-semibold">Dead-letter recovery</h2>
+    <p className="text-sm">Satu recovery independen per job; alasan dan riwayat keputusan dipertahankan.</p>
+    {['finance','approver'].includes(result.role)&&<label className="block text-sm">Alasan permintaan / catatan review<textarea maxLength={800} disabled={mutation} value={notes} onChange={e=>setNotes(e.target.value)} className="mt-1 block w-full rounded border bg-transparent p-2"/></label>}
+    {result.role==='finance'&&result.jobs.filter(j=>j.status==='dead_letter'&&!result.recoveries.some(x=>x.job_id===j.id&&['pending','approved'].includes(x.status))).map(j=><div key={j.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2"><span className="text-sm">{j.id}</span><button type="button" disabled={mutation||notes.trim().length<12} onClick={()=>recovery('request',j.id)} className="rounded border px-3 py-1 disabled:opacity-50">Ajukan recovery</button></div>)}
+    {result.recoveries.length===0&&<p className="text-sm">Belum ada permintaan recovery.</p>}
+    {result.recoveries.map(x=><div key={x.id} className="space-y-1 border-t py-2 text-sm"><p>{x.job_id} · {x.status} · percobaan awal: {show(x.prior_attempts)}</p><p>{x.reason} — {x.requested_by}</p>{x.reviewed_by&&<p>{x.reviewed_by}: {show(x.review_notes)}</p>}{result.role==='approver'&&x.status==='pending'&&<div className="flex gap-2"><button type="button" disabled={mutation||notes.trim().length<12} onClick={()=>recovery('approve',x.job_id,x.id)} className="rounded border px-3 py-1 disabled:opacity-50">Setujui requeue</button><button type="button" disabled={mutation||notes.trim().length<12} onClick={()=>recovery('reject',x.job_id,x.id)} className="rounded border px-3 py-1 disabled:opacity-50">Tolak</button></div>}</div>)}
+   </section>
+  </section>}
+ </main>;
 }

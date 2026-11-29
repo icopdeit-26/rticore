@@ -149,7 +149,7 @@ export function calculateLoadedResourceRate(input: ResourceCostInput): ResourceC
   const targetMarginBps = assertRangeInt(input.targetMarginBps ?? 4500, 500, 8500, 'targetMarginBps');
   const minMarginBps = assertRangeInt(input.minMarginBps ?? 2500, 0, targetMarginBps, 'minMarginBps');
 
-  const annualLoadedBig = BigInt(monthlyComp + benefits + employer + allocated) * 12n;
+  const annualLoadedBig = (BigInt(monthlyComp) + BigInt(benefits) + BigInt(employer) + BigInt(allocated)) * 12n;
   if (annualLoadedBig <= 0n) throw new Error('Annual loaded resource cost must be positive');
 
   // Productive mandays in hundredths: availDays * utilBps / 100
@@ -157,12 +157,12 @@ export function calculateLoadedResourceRate(input: ResourceCostInput): ResourceC
   if (productiveMdHundredths <= 0) throw new Error('Productive billable mandays must be positive');
 
   // Internal Cost per Manday = round(annualLoaded * 100 / productiveMdHundredths)
-  const internalCostCents = Number(divRoundBigInt(annualLoadedBig * 100n, BigInt(productiveMdHundredths)));
-  const standardSellingRateCents = Number(divRoundBigInt(BigInt(internalCostCents) * 10000n, BigInt(10000 - targetMarginBps)));
-  const minSellingRateCents = Number(divRoundBigInt(BigInt(internalCostCents) * 10000n, BigInt(10000 - minMarginBps)));
+  const internalCostCents = checkedNumber(divRoundBigInt(annualLoadedBig * 100n, BigInt(productiveMdHundredths)));
+  const standardSellingRateCents = checkedNumber(divRoundBigInt(BigInt(internalCostCents) * 10000n, BigInt(10000 - targetMarginBps)));
+  const minSellingRateCents = checkedNumber(divRoundBigInt(BigInt(internalCostCents) * 10000n, BigInt(10000 - minMarginBps)));
 
   return {
-    annualLoadedCostCents: Number(annualLoadedBig),
+    annualLoadedCostCents: checkedNumber(annualLoadedBig),
     productiveBillableMandaysHundredths: productiveMdHundredths,
     internalCostPerMandayCents: internalCostCents,
     standardSellingRateCents,
@@ -239,6 +239,7 @@ export function calculateActivityBasedMandays(
   if (!activities.length) throw new Error('At least one activity is required for mandays estimation');
   const hoursPerMd = assertRangeInt(config.workingHoursPerManday ?? 8, 4, 12, 'workingHoursPerManday');
   const rounding = config.roundingMode ?? 'tenth';
+  if (!['tenth','half_day','whole_day'].includes(rounding)) throw new Error('Invalid rounding mode');
   const minChargeTenths = assertNonNegInt(config.minimumChargeMandaysTenths ?? 0, 'minimumChargeMandaysTenths');
   const emergencyMultBps = config.emergencyMode
     ? assertRangeInt(config.emergencyMultiplierBps ?? 20000, 10000, 40000, 'emergencyMultiplierBps')
@@ -256,6 +257,7 @@ export function calculateActivityBasedMandays(
   const breakdown: ActivityEffortBreakdownRow[] = [];
 
   for (const act of activities) {
+    if (!STANDARD_ACTIVITY_PHASES.some(p=>p.code===act.phaseCode) || !ENTERPRISE_RESOURCE_ROLES.some(r=>r.code===act.resourceRole)) throw new Error('Invalid activity phase or resource role');
     const resCount = assertRangeInt(act.resourceCount, 1, 50, 'resourceCount');
     const qty = assertNonNegInt(act.quantity, 'quantity');
     const stdHrsH = assertNonNegInt(act.standardHoursPerUnitHundredths, 'standardHoursPerUnitHundredths');
@@ -269,15 +271,15 @@ export function calculateActivityBasedMandays(
     const sellRate = assertNonNegInt(act.sellingRateCents ?? costRate, 'sellingRateCents');
     const creditMultBps = assertRangeInt(act.creditMultiplierBps ?? 10000, 5000, 40000, 'creditMultiplierBps');
 
-    const baseHoursH = qty * stdHrsH * resCount;
-    const rawAdj = Number(
+    const baseHoursH = checkedNumber(BigInt(qty) * BigInt(stdHrsH) * BigInt(resCount));
+    const rawAdj = checkedNumber(
       divRoundBigInt(
         BigInt(baseHoursH) * BigInt(cBps) * BigInt(eBps) * BigInt(oBps),
         10000n * 10000n * 10000n,
       ),
     );
     const adjustedHoursH = Math.max(rawAdj, minHrsH);
-    const rawTenths = Math.ceil((adjustedHoursH * 10) / (hoursPerMd * 100));
+    const rawTenths = checkedNumber((BigInt(adjustedHoursH) * 10n + BigInt(hoursPerMd * 100 - 1)) / BigInt(hoursPerMd * 100));
     const mandaysTenths = roundMandaysTenths(rawTenths, rounding);
     const calendarTenths = Math.ceil(mandaysTenths / resCount);
 
@@ -299,11 +301,11 @@ export function calculateActivityBasedMandays(
       ? divRoundBigInt(BigInt(mandaysTenths) * 10n * BigInt(effectiveCreditMultBps), 10000n)
       : 0n;
 
-    totalBaseHoursH += baseHoursH;
-    totalAdjHoursH += adjustedHoursH;
-    if (act.billable) totalBillableTenths += mandaysTenths;
-    else totalNonBillableTenths += mandaysTenths;
-    totalCalendarTenths += calendarTenths;
+    totalBaseHoursH = checkedNumber(BigInt(totalBaseHoursH) + BigInt(baseHoursH));
+    totalAdjHoursH = checkedNumber(BigInt(totalAdjHoursH) + BigInt(adjustedHoursH));
+    if (act.billable) totalBillableTenths = checkedNumber(BigInt(totalBillableTenths) + BigInt(mandaysTenths));
+    else totalNonBillableTenths = checkedNumber(BigInt(totalNonBillableTenths) + BigInt(mandaysTenths));
+    totalCalendarTenths = checkedNumber(BigInt(totalCalendarTenths) + BigInt(calendarTenths));
     totalLaborCostCents += lineCost;
     totalSellingCents += lineSell;
     totalCreditsH += lineCreditsH;
@@ -318,15 +320,15 @@ export function calculateActivityBasedMandays(
       adjustedEffortHoursHundredths: adjustedHoursH,
       estimatedMandaysTenths: mandaysTenths,
       calendarDaysEstimateTenths: calendarTenths,
-      directLaborCostCents: Number(lineCost),
-      baselineSellingCents: Number(lineSell),
-      flexguardCreditsHundredths: Number(lineCreditsH),
+      directLaborCostCents: checkedNumber(lineCost),
+      baselineSellingCents: checkedNumber(lineSell),
+      flexguardCreditsHundredths: checkedNumber(lineCreditsH),
     });
   }
 
   const finalBillableTenths = Math.max(totalBillableTenths, minChargeTenths);
-  const totalPersonDaysTenths = finalBillableTenths + totalNonBillableTenths;
-  const totalFlexGuardCredits = Math.ceil(Number(totalCreditsH) / 100);
+  const totalPersonDaysTenths = checkedNumber(BigInt(finalBillableTenths) + BigInt(totalNonBillableTenths));
+  const totalFlexGuardCredits = Math.ceil(checkedNumber(totalCreditsH) / 100);
 
   return {
     workingHoursPerManday: hoursPerMd,
@@ -336,8 +338,8 @@ export function calculateActivityBasedMandays(
     totalNonBillableMandaysTenths: totalNonBillableTenths,
     totalPersonDaysTenths,
     estimatedCalendarDaysTenths: totalCalendarTenths,
-    totalDirectLaborCostCents: Number(totalLaborCostCents),
-    totalBaselineSellingCents: Number(totalSellingCents),
+    totalDirectLaborCostCents: checkedNumber(totalLaborCostCents),
+    totalBaselineSellingCents: checkedNumber(totalSellingCents),
     totalFlexGuardCredits,
     breakdown,
   };
@@ -409,6 +411,7 @@ export interface EnterprisePricingResult {
  * Separates Direct Gross Margin from Fully Loaded Contribution Margin.
  */
 export function calculateEnterpriseServicePricing(input: EnterprisePricingInput): EnterprisePricingResult {
+  if (!PRICING_METHODS.includes(input.pricingMethod)) throw new Error('Invalid pricing method');
   const labor = assertNonNegInt(input.directLaborCostCents, 'directLaborCostCents');
   const tools = assertNonNegInt(input.toolsCostCents ?? 0, 'toolsCostCents');
   const license = assertNonNegInt(input.licenseCostCents ?? 0, 'licenseCostCents');
@@ -423,47 +426,47 @@ export function calculateEnterpriseServicePricing(input: EnterprisePricingInput)
   const taxRateBps = assertRangeInt(input.taxRateBps ?? 1100, 0, 5000, 'taxRateBps');
   const fxMicro = assertRangeInt(input.fxRateMicro ?? 1_000_000, 1, 100_000_000_000, 'fxRateMicro');
 
-  const totalDirectCostCents = labor + tools + license + travel + thirdParty + otherDirect;
+  const totalDirectCostCents = checkedNumber(BigInt(labor) + BigInt(tools) + BigInt(license) + BigInt(travel) + BigInt(thirdParty) + BigInt(otherDirect));
   if (totalDirectCostCents <= 0) throw new Error('Total direct cost must be positive');
 
-  const overheadCents = Number(divRoundBigInt(BigInt(totalDirectCostCents) * BigInt(overheadBps), 10000n));
-  const riskContingencyCents = Number(divRoundBigInt(BigInt(totalDirectCostCents) * BigInt(contingencyBps), 10000n));
-  const fullyLoadedCostCents = totalDirectCostCents + overheadCents + riskContingencyCents;
+  const overheadCents = checkedNumber(divRoundBigInt(BigInt(totalDirectCostCents) * BigInt(overheadBps), 10000n));
+  const riskContingencyCents = checkedNumber(divRoundBigInt(BigInt(totalDirectCostCents) * BigInt(contingencyBps), 10000n));
+  const fullyLoadedCostCents = checkedNumber(BigInt(totalDirectCostCents) + BigInt(overheadCents) + BigInt(riskContingencyCents));
   const breakEvenPriceCents = fullyLoadedCostCents;
 
   const targetSellingPriceCents = input.pricingMethod === 'cost_plus'
-    ? Number(divRoundBigInt(BigInt(fullyLoadedCostCents) * BigInt(10000 + targetMarginBps), 10000n))
-    : Number(divRoundBigInt(BigInt(fullyLoadedCostCents) * 10000n, BigInt(10000 - targetMarginBps)));
+    ? checkedNumber(divRoundBigInt(BigInt(fullyLoadedCostCents) * BigInt(10000 + targetMarginBps), 10000n))
+    : checkedNumber(divRoundBigInt(BigInt(fullyLoadedCostCents) * 10000n, BigInt(10000 - targetMarginBps)));
 
-  const minSellingPriceCents = Number(divRoundBigInt(BigInt(fullyLoadedCostCents) * 10000n, BigInt(10000 - minMarginBps)));
+  const minSellingPriceCents = checkedNumber((BigInt(fullyLoadedCostCents) * 10000n + BigInt(9999 - minMarginBps)) / BigInt(10000 - minMarginBps));
 
   let grossSellingPriceCents = targetSellingPriceCents;
   if (input.customSellingPriceCents !== undefined) {
     grossSellingPriceCents = assertNonNegInt(input.customSellingPriceCents, 'customSellingPriceCents');
     if (grossSellingPriceCents <= 0) throw new Error('Custom selling price must be positive');
   } else if (input.pricingMethod === 'emergency_service') {
-    grossSellingPriceCents = Number(divRoundBigInt(BigInt(targetSellingPriceCents) * 12500n, 10000n));
+    grossSellingPriceCents = checkedNumber(divRoundBigInt(BigInt(targetSellingPriceCents) * 12500n, 10000n));
   }
 
-  const discountAmountCents = Number(divRoundBigInt(BigInt(grossSellingPriceCents) * BigInt(discountBps), 10000n));
+  const discountAmountCents = checkedNumber(divRoundBigInt(BigInt(grossSellingPriceCents) * BigInt(discountBps), 10000n));
   const netSellingPriceCents = grossSellingPriceCents - discountAmountCents;
 
   const directGrossProfitCents = netSellingPriceCents - totalDirectCostCents;
   const directGrossMarginBps = netSellingPriceCents > 0
-    ? Number(divRoundBigInt(BigInt(directGrossProfitCents) * 10000n, BigInt(netSellingPriceCents)))
+    ? checkedNumber(divRoundBigInt(BigInt(directGrossProfitCents) * 10000n, BigInt(netSellingPriceCents)))
     : -10000;
 
   const fullyLoadedProfitCents = netSellingPriceCents - fullyLoadedCostCents;
   const fullyLoadedMarginBps = netSellingPriceCents > 0
-    ? Number(divRoundBigInt(BigInt(fullyLoadedProfitCents) * 10000n, BigInt(netSellingPriceCents)))
+    ? checkedNumber(divRoundBigInt(BigInt(fullyLoadedProfitCents) * 10000n, BigInt(netSellingPriceCents)))
     : -10000;
 
   const negativeMarginBlocked = fullyLoadedProfitCents < 0 || netSellingPriceCents < breakEvenPriceCents;
   const belowMinimumPrice = netSellingPriceCents < minSellingPriceCents;
 
-  const taxAmountCents = Number(divRoundBigInt(BigInt(netSellingPriceCents) * BigInt(taxRateBps), 10000n));
-  const totalWithTaxCents = netSellingPriceCents + taxAmountCents;
-  const convertedNetPriceCents = Number(divRoundBigInt(BigInt(netSellingPriceCents) * BigInt(fxMicro), 1_000_000n));
+  const taxAmountCents = checkedNumber(divRoundBigInt(BigInt(netSellingPriceCents) * BigInt(taxRateBps), 10000n));
+  const totalWithTaxCents = checkedNumber(BigInt(netSellingPriceCents) + BigInt(taxAmountCents));
+  const convertedNetPriceCents = checkedNumber(divRoundBigInt(BigInt(netSellingPriceCents) * BigInt(fxMicro), 1_000_000n));
 
   const approval = evaluatePricingApprovalPolicy({
     contractValueCents: netSellingPriceCents,
@@ -478,9 +481,9 @@ export function calculateEnterpriseServicePricing(input: EnterprisePricingInput)
     exceptionalTerms: Boolean(input.exceptionalTerms),
   });
 
-  const creditsReq = Math.max(0, Math.round(input.flexguardCreditsEquivalent ?? 0));
-  const creditPrice = Math.max(0, Math.round(input.flexguardCreditUnitPriceCents ?? 450_000_000)); // default Rp 4.5M/credit
-  const flexguardPriceCents = creditsReq * creditPrice;
+  const creditsReq = assertNonNegInt(input.flexguardCreditsEquivalent ?? 0, 'flexguardCreditsEquivalent');
+  const creditPrice = assertNonNegInt(input.flexguardCreditUnitPriceCents ?? 450_000_000, 'flexguardCreditUnitPriceCents'); // default Rp 4.5M/credit
+  const flexguardPriceCents = checkedNumber(BigInt(creditsReq) * BigInt(creditPrice));
 
   return {
     pricingMethod: input.pricingMethod,
@@ -537,6 +540,13 @@ const LEVEL_RANK: Record<PricingApprovalLevel, number> = {
 };
 
 export function evaluatePricingApprovalPolicy(p: ApprovalPolicyInput): { level: PricingApprovalLevel; reasons: string[] } {
+  assertNonNegInt(p.contractValueCents, 'contractValueCents');
+  assertRangeInt(p.discountBps, 0, 10000, 'discountBps');
+  if (!Number.isSafeInteger(p.fullyLoadedMarginBps) || p.fullyLoadedMarginBps > 10000) throw Error('Invalid fully loaded margin');
+  assertRangeInt(p.minAcceptableMarginBps, 0, 10000, 'minAcceptableMarginBps');
+  if (p.paymentTermDays !== undefined) assertNonNegInt(p.paymentTermDays, 'paymentTermDays');
+  for (const value of [p.belowMinimumPrice,p.negativeMarginBlocked]) if (typeof value !== 'boolean') throw Error('Invalid approval policy flag');
+  for (const value of [p.isStrategicCustomer,p.creditRiskHigh,p.exceptionalTerms]) if (value !== undefined && typeof value !== 'boolean') throw Error('Invalid approval policy flag');
   let level: PricingApprovalLevel = 'none';
   const reasons: string[] = [];
   const bump = (next: PricingApprovalLevel, reason: string) => {
@@ -592,6 +602,7 @@ export function computeHistoricalEffortRecommendation(
   requiresApproval: true;
   autoApplied: false;
 } {
+  assertRangeInt(currentStandardMandaysTenths, 5, 100000, 'standard mandays');
   if (!samples.length) {
     return {
       sampleCount: 0,
@@ -602,20 +613,29 @@ export function computeHistoricalEffortRecommendation(
       autoApplied: false,
     };
   }
-  let sumVarBps = 0;
-  let sumCostVarBps = 0;
+  // Exact signed rounding, including negative half ties, matches Math.round.
+  const round = (n: bigint, d: bigint) => {
+    const x = 2n * n + d, den = 2n * d;
+    return x >= 0n ? x / den : -((-x + den - 1n) / den);
+  };
+  let sumVarBps = 0n, sumCostVarBps = 0n;
   for (const s of samples) {
-    const mdVar = Math.round(((s.actualMandaysTenths - s.plannedMandaysTenths) * 10000) / Math.max(1, s.plannedMandaysTenths));
-    const cVar = Math.round(((s.actualCostCents - s.estimatedCostCents) * 10000) / Math.max(1, s.estimatedCostCents));
-    sumVarBps += mdVar;
-    sumCostVarBps += cVar;
+    assertRangeInt(s.plannedMandaysTenths, 1, 100000, 'planned mandays');
+    assertRangeInt(s.actualMandaysTenths, 0, 100000, 'actual mandays');
+    assertRangeInt(s.estimatedCostCents, 1, Number.MAX_SAFE_INTEGER, 'estimated cost');
+    assertNonNegInt(s.actualCostCents, 'actual cost');
+    if (!Number.isSafeInteger(s.estimatedMarginBps) || !Number.isSafeInteger(s.actualMarginBps)) throw Error('margin must be an integer');
+    if (s.retestCount !== undefined) assertNonNegInt(s.retestCount, 'retest count');
+    if (s.scopeChangesCount !== undefined) assertNonNegInt(s.scopeChangesCount, 'scope changes count');
+    sumVarBps += round((BigInt(s.actualMandaysTenths) - BigInt(s.plannedMandaysTenths)) * 10000n, BigInt(s.plannedMandaysTenths));
+    sumCostVarBps += round((BigInt(s.actualCostCents) - BigInt(s.estimatedCostCents)) * 10000n, BigInt(s.estimatedCostCents));
   }
-  const avgVarianceBps = Math.round(sumVarBps / samples.length);
-  const avgCostVarianceBps = Math.round(sumCostVarBps / samples.length);
-  // Empirical Bayes shrinkage weight: n / (n + 5), bounded to [-30%, +40%]
-  const weight = samples.length / (samples.length + 5);
-  const boundedDeltaBps = Math.max(-3000, Math.min(4000, Math.round(avgVarianceBps * weight)));
-  const recommendedMandaysTenths = Math.max(5, Math.round((currentStandardMandaysTenths * (10000 + boundedDeltaBps)) / 10000));
+  const n = BigInt(samples.length), avg = round(sumVarBps, n);
+  const avgVarianceBps = checkedNumber(avg);
+  const avgCostVarianceBps = checkedNumber(round(sumCostVarBps, n));
+  const delta = round(avg * n, n + 5n);
+  const boundedDeltaBps = delta < -3000n ? -3000n : delta > 4000n ? 4000n : delta;
+  const recommendedMandaysTenths = Math.max(5, checkedNumber(round(BigInt(currentStandardMandaysTenths) * (10000n + boundedDeltaBps), 10000n)));
 
   return {
     sampleCount: samples.length,
@@ -649,5 +669,11 @@ function assertNonNegInt(n: number, name: string): number {
 
 function assertRangeInt(n: number, min: number, max: number, name: string): number {
   if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error(`${name} must be an integer between ${min} and ${max}`);
+  return n;
+}
+
+function checkedNumber(value: bigint | number): number {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n)) throw new Error('Integer precision limit exceeded');
   return n;
 }

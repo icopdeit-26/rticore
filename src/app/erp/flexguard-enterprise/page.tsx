@@ -1,196 +1,45 @@
 'use client';
-
-import React, { useCallback, useEffect, useState } from 'react';
+import {useEffect,useState} from 'react';
 import Link from 'next/link';
-import { FLEXGUARD_DEFAULT_PACKAGES, FLEXGUARD_CONVERSION_TIERS } from '@/lib/flexguard-enterprise';
-
-type PackageRow = {
-  id: string;
-  package_code: string;
-  package_name: string;
-  billing_model: string;
-  credits_included: number;
-  unit_credit_price_cents: number;
-  validity_days: number;
-  status: string;
-};
-
-type ServiceReqRow = {
-  id: string;
-  request_number: string;
-  title: string;
-  service_category: string;
-  service_tier: string;
-  priority: string;
-  status: string;
-  estimated_credits: number;
-  reserved_credits: number;
-  consumed_credits: number;
-};
-
-type LedgerRow = {
-  id: string;
-  wallet_id: string;
-  transaction_type: string;
-  credit_amount: number;
-  approval_status: string;
-  reference_code: string;
-  actor_email: string;
-  created_at: string;
-};
-
-const fmtIDR = (cents: number) =>
-  new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(cents / 100);
-
-export default function FlexGuardEnterpriseConsolePage() {
-  const [entityId, setEntityId] = useState('');
-  const [entities, setEntities] = useState<string[]>([]);
-  const [packages, setPackages] = useState<PackageRow[]>([]);
-  const [requests, setRequests] = useState<ServiceReqRow[]>([]);
-  const [ledger, setLedger] = useState<LedgerRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'requests' | 'ledger' | 'packages'>('requests');
-
-  const load = useCallback(async (selected?: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const q = selected ? `?legal_entity_id=${encodeURIComponent(selected)}` : '';
-      const res = await fetch(`/api/erp/flexguard-enterprise${q}`, { cache: 'no-store' });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || 'Gagal memuat FlexGuard Enterprise');
-      setEntityId(data.legal_entity_id || '');
-      setEntities(data.authorized_entities || []);
-      setPackages(data.packages || []);
-      setRequests(data.service_requests || []);
-      setLedger(data.ledger || []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Gagal memuat FlexGuard Enterprise');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  return (
-    <div className="space-y-6 p-4 md:p-6">
-      <div className="rounded-2xl bg-[#2B124C] p-6 text-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#C0C0C0]">M09 · FlexGuard Service Credit Management</p>
-            <h1 className="mt-1 text-2xl font-bold">FlexGuard Enterprise Console</h1>
-            <p className="mt-1 text-sm text-white/80">Package builder, conversion matrix berversi, immutable 12-type credit ledger, 14-step service request workflow, SLA &amp; PSAK 115 Finance bridge.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            {entities.length > 0 && (
-              <select value={entityId} onChange={e => { setEntityId(e.target.value); void load(e.target.value); }} className="rounded-lg border border-white/25 bg-black/30 px-3 py-2 text-sm text-white">
-                {entities.map(id => <option key={id} value={id}>{id}</option>)}
-              </select>
-            )}
-            <Link href="/portal/flexguard" className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-[#2B124C] hover:bg-[#C0C0C0]">
-              Customer Portal View →
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {error && <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
-
-      <div className="flex gap-2 border-b pb-2">
-        {(['requests', 'ledger', 'packages'] as const).map(t => (
-          <button key={t} type="button" onClick={() => setTab(t)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${tab === t ? 'bg-[#2B124C] text-white' : 'bg-slate-100 text-slate-700'}`}>
-            {t === 'requests' ? `Service Requests (${requests.length})` : t === 'ledger' ? `Immutable Credit Ledger (${ledger.length})` : `Package Templates (${packages.length})`}
-          </button>
-        ))}
-      </div>
-
-      {loading ? (
-        <div className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500">Memuat FlexGuard Enterprise ledger...</div>
-      ) : tab === 'requests' ? (
-        <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-base font-bold text-[#050505]">14-Step FlexGuard Service Requests</h2>
-          {requests.length === 0 ? (
-            <p className="text-sm text-slate-500">Belum ada service request FlexGuard pada legal entity ini.</p>
-          ) : (
-            <table className="w-full text-left text-xs">
-              <thead className="border-b bg-slate-50 text-slate-600">
-                <tr><th className="p-2">Request #</th><th className="p-2">Title</th><th className="p-2">Tier</th><th className="p-2">Priority</th><th className="p-2">Est / Res / Consumed</th><th className="p-2">Status</th></tr>
-              </thead>
-              <tbody className="divide-y">
-                {requests.map(r => (
-                  <tr key={r.id}>
-                    <td className="p-2 font-mono font-semibold">{r.request_number}</td>
-                    <td className="p-2 font-medium">{r.title}</td>
-                    <td className="p-2">{r.service_tier}</td>
-                    <td className="p-2 uppercase">{r.priority}</td>
-                    <td className="p-2 font-mono">{r.estimated_credits} / {r.reserved_credits} / {r.consumed_credits} cr</td>
-                    <td className="p-2 uppercase font-semibold text-[#2B124C]">{r.status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      ) : tab === 'ledger' ? (
-        <div className="overflow-x-auto rounded-2xl border bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-base font-bold text-[#050505]">Immutable Enterprise Credit Ledger</h2>
-          <table className="w-full text-left text-xs">
-            <thead className="border-b bg-slate-50 text-slate-600">
-              <tr><th className="p-2">Ref</th><th className="p-2">Type</th><th className="p-2">Credits</th><th className="p-2">Status</th><th className="p-2">Actor</th><th className="p-2">Timestamp</th></tr>
-            </thead>
-            <tbody className="divide-y">
-              {ledger.map(tx => (
-                <tr key={tx.id}>
-                  <td className="p-2 font-mono">{tx.reference_code}</td>
-                  <td className="p-2 font-semibold uppercase">{tx.transaction_type}</td>
-                  <td className="p-2 font-mono font-bold">{tx.credit_amount}</td>
-                  <td className="p-2 uppercase">{tx.approval_status}</td>
-                  <td className="p-2">{tx.actor_email}</td>
-                  <td className="p-2">{tx.created_at}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="rounded-2xl border bg-white p-5 shadow-sm">
-            <h2 className="mb-3 text-base font-bold text-[#050505]">Configurable Package Templates</h2>
-            <ul className="space-y-2 text-xs">
-              {FLEXGUARD_DEFAULT_PACKAGES.map(p => (
-                <li key={p.code} className="flex justify-between rounded-lg border p-2.5">
-                  <span className="font-semibold">{p.code} — {p.name}</span>
-                  <span className="font-mono text-[#2B124C]">{p.credits} credits</span>
-                </li>
-              ))}
-            </ul>
-            {packages.length > 0 && (
-              <div className="mt-4">
-                <h3 className="text-xs font-bold uppercase text-slate-500">Approved / Active Custom Packages</h3>
-                {packages.map(p => (
-                  <div key={p.id} className="mt-1 flex justify-between text-xs">
-                    <span>{p.package_code} ({p.status})</span>
-                    <span className="font-mono">{p.credits_included} cr · {fmtIDR(p.unit_credit_price_cents)}/cr</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="rounded-2xl border bg-white p-5 shadow-sm">
-            <h2 className="mb-3 text-base font-bold text-[#050505]">Default Service Credit Conversion Matrix</h2>
-            <ul className="space-y-2 text-xs">
-              {Object.entries(FLEXGUARD_CONVERSION_TIERS).map(([k, v]) => (
-                <li key={k} className="flex justify-between rounded-lg border p-2.5">
-                  <span className="font-semibold">{v.label}</span>
-                  <span className="font-mono font-bold text-[#2B124C]">{(v.defaultMultiplierBps / 10000).toFixed(2)}x credit/MD</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+import FlexGuardPortalAdmin from '@/components/erp/FlexGuardPortalAdmin';
+import FlexGuardServiceRequests from '@/components/erp/FlexGuardServiceRequests';
+type Row=Record<string,unknown>;
+const input='w-full rounded-lg border border-slate-300 bg-white p-2 text-sm';
+const button='rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40';
+const str=(v:unknown)=>v===undefined||v===null?'':String(v);
+const kinds=['purchase','top_up','reservation','reservation_release','consumption','expiry','adjustment'];
+export default function FlexGuardEnterprisePage(){
+ const [entities,setEntities]=useState<Row[]>([]),[wallets,setWallets]=useState<Row[]>([]),[lots,setLots]=useState<Row[]>([]),[ledger,setLedger]=useState<Row[]>([]),[requests,setRequests]=useState<Row[]>([]),[allocations,setAllocations]=useState<Row[]>([]),[retryAttempts,setRetryAttempts]=useState<Row[]>([]),[truncated,setTruncated]=useState(false);
+ const [entity,setEntity]=useState(''),[wallet,setWallet]=useState(''),[role,setRole]=useState(''),[contract,setContract]=useState(''),[quota,setQuota]=useState(''),[kind,setKind]=useState('purchase'),[units,setUnits]=useState(''),[invoice,setInvoice]=useState(''),[lot,setLot]=useState(''),[source,setSource]=useState(''),[milestone,setMilestone]=useState(''),[reason,setReason]=useState(''),[notes,setNotes]=useState(''),[rule,setRule]=useState(''),[period,setPeriod]=useState(''),[journal,setJournal]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[legacy,setLegacy]=useState(false),[refresh,setRefresh]=useState(0);
+ const [key,setKey]=useState('');
+ async function get(query:URLSearchParams,signal:AbortSignal){const res=await fetch('/api/erp/flexguard-enterprise?'+query.toString(),{signal,cache:'no-store',credentials:'same-origin'});const j=await res.json();if(!res.ok||!j.success)throw Error(j.message||'FlexGuard tidak tersedia');return j;}
+ useEffect(()=>{const a=new AbortController();void get(new URLSearchParams(),a.signal).then(j=>{if(!a.signal.aborted){setEntities(j.entities||[]);setRole(j.role||'');setEntity(x=>x||str(j.entities?.[0]?.id));}}).catch(e=>{if(!a.signal.aborted)setError(String(e.message));});return()=>a.abort();},[]);
+ useEffect(()=>{if(!entity)return;const a=new AbortController();setWallets([]);setWallet('');void get(new URLSearchParams({legal_entity_id:entity}),a.signal).then(j=>{if(!a.signal.aborted){setWallets(j.wallets||[]);setWallet(x=>j.wallets?.some((w:Row)=>w.id===x)?x:str(j.wallets?.[0]?.id));}}).catch(e=>{if(!a.signal.aborted)setError(String(e.message));});return()=>a.abort();},[entity,refresh]);
+ useEffect(()=>{setLots([]);setLedger([]);setRequests([]);setAllocations([]);setRetryAttempts([]);setTruncated(false);setLegacy(false);if(!entity||!wallet)return;const a=new AbortController();void get(new URLSearchParams({legal_entity_id:entity,wallet_id:wallet}),a.signal).then(j=>{if(!a.signal.aborted){setLots(j.lots||[]);setLedger(j.ledger||[]);setRequests(j.requests||[]);setAllocations(j.allocations||[]);setRetryAttempts(j.retry_attempts||[]);setTruncated(!!j.truncated);setLegacy(!!j.legacy_reconciliation_required);}}).catch(e=>{if(!a.signal.aborted)setError(String(e.message));});return()=>a.abort();},[entity,wallet,refresh]);
+ async function post(body:Row){setBusy(true);setError('');setNotice('');try{const res=await fetch('/api/erp/flexguard-enterprise',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,legal_entity_id:entity})});const j=await res.json();if(!res.ok||!j.success)throw Error(j.message||'Transaksi ditolak');setNotice('Status: '+str(j.result?.status)+' · '+str(j.result?.id||j.result?.journal_id));setRefresh(x=>x+1);return true;}catch(e){setError(e instanceof Error?e.message:'Transaksi gagal');return false;}finally{setBusy(false);}}
+ const selected=wallets.find(w=>w.id===wallet);const purchasing=['purchase','top_up'].includes(kind);
+ return <main className="mx-auto max-w-7xl space-y-5 pb-24">
+ <header className="rounded-xl border bg-white p-5"><h1 className="text-2xl font-bold">FlexGuard Enterprise</h1><p className="text-sm text-slate-600">Credit lots · maker-checker · immutable ledger · Finance docking. Jurnal tetap memerlukan approval dan posting independen.</p><Link href="/flexguard" className="text-sm text-indigo-700 underline">Legacy wallet history</Link></header>
+ {error&&<p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm">{error}</p>}
+ {notice&&<p role="status" className="rounded-lg border border-emerald-300 p-3 text-sm">{notice}</p>}
+ <section className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2"><label>Legal entity<select className={input} value={entity} onChange={e=>{setEntity(e.target.value);setWallet('');}}>{entities.map(x=><option key={str(x.id)} value={str(x.id)}>{str(x.label)}</option>)}</select></label><label>Wallet<select className={input} value={wallet} onChange={e=>setWallet(e.target.value)}>{wallets.map(x=><option key={str(x.id)} value={str(x.id)}>{str(x.legal_name)} · {str(x.status)} · {str(x.id)}</option>)}</select></label></section>
+ {role==='finance'&&<form className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-3" onSubmit={e=>{e.preventDefault();void post({action:'create_wallet',contract_id:contract,entitlement_units:Number(quota)});}}><label>Approved contract<input className={input} value={contract} onChange={e=>setContract(e.target.value)} required/></label><label>Entitlement credits<input className={input} type="number" min="1" max="100000" value={quota} onChange={e=>setQuota(e.target.value)} required/></label><button className={button} disabled={busy||!entity}>Ajukan wallet</button></form>}
+ {selected?.status==='draft'&&<section className="space-y-2 rounded-xl border bg-white p-4"><label>Catatan approval wallet<textarea className={input} value={notes} onChange={e=>setNotes(e.target.value)}/></label><button className={button} disabled={busy||notes.length<12} onClick={()=>void post({action:'approve_wallet',wallet_id:wallet,notes})}>Approve entitlement independen</button></section>}
+ {legacy&&<p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">Wallet mempunyai transaksi legacy. Rekonsiliasi historis diperlukan; transaksi Enterprise diblokir.</p>}
+ {wallet&&<section className="space-y-3 rounded-xl border bg-white p-4"><h2 className="font-bold">Credit lots dan nilai moneter (sen)</h2><div className="overflow-auto"><table className="w-full text-left text-xs"><thead><tr>{['Lot','Acquired','Available','Reserved','Unit value','Expiry'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{lots.map(x=><tr key={str(x.id)} className="border-t">{['id','credits_total','available','reserved','unit_value_cents','expires_at'].map(k=><td key={k} className="p-2">{str(x[k])}</td>)}</tr>)}</tbody></table></div></section>}
+ {wallet&&selected?.status==='active'&&!legacy&&role==='finance'&&<form className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();const requestKey=key||crypto.randomUUID();setKey(requestKey);void post({action:'submit',wallet_id:wallet,transaction_type:kind,credit_amount:Number(units),invoice_id:purchasing?invoice:null,lot_id:purchasing?null:lot,source_tx_id:purchasing?null:source||null,milestone_id:kind==='consumption'?milestone:null,idempotency_key:requestKey,reason}).then(ok=>{if(ok){setKey('');setUnits('');setReason('');}});}}>
+ <label>Jenis transaksi<select className={input} value={kind} onChange={e=>{setKind(e.target.value);setSource('');}}>{kinds.map(x=><option key={x}>{x}</option>)}</select></label><label>Credit amount (adjustment boleh negatif)<input type="number" className={input} step="1" value={units} onChange={e=>setUnits(e.target.value)} required/></label>
+ {purchasing?<label>Approved paid invoice ID<input className={input} value={invoice} onChange={e=>setInvoice(e.target.value)} required/></label>:<label>Credit lot<select className={input} value={lot} onChange={e=>setLot(e.target.value)} required><option value="">Pilih lot</option>{lots.map(x=><option key={str(x.id)} value={str(x.id)}>{str(x.lot_code)} · {str(x.available)} available</option>)}</select></label>}
+ {['reservation_release','consumption','adjustment'].includes(kind)&&<label>Source transaction ID<input className={input} value={source} onChange={e=>setSource(e.target.value)}/></label>}
+ {kind==='consumption'&&<label>Accepted milestone ID<input className={input} value={milestone} onChange={e=>setMilestone(e.target.value)} required/></label>}
+ <label className="sm:col-span-2">Justifikasi<textarea className={input} value={reason} onChange={e=>setReason(e.target.value)} minLength={12} required/></label><button className={button} disabled={busy}>Ajukan transaksi</button>{key&&<button type="button" className="text-sm underline" onClick={()=>setKey('')}>Reset request key (transaksi baru)</button>}</form>}
+ {wallet&&selected?.status==='active'&&!legacy&&<section className="space-y-3 rounded-xl border bg-white p-4"><h2 className="font-bold">Approved invoice credit allocation</h2><p className="text-xs text-slate-600">Alokasi kredit harus disetujui berdasarkan invoice dan kontrak; nilai moneter dihitung server.</p>{role==='finance'&&<div className="grid gap-3 sm:grid-cols-3"><label>Invoice ID<input className={input} value={invoice} onChange={e=>setInvoice(e.target.value)}/></label><label>Jumlah kredit<input type="number" className={input} min="1" value={units} onChange={e=>setUnits(e.target.value)}/></label><label>Bukti kontrak / referensi harga<textarea className={input} value={reason} onChange={e=>setReason(e.target.value)}/></label><button className={button} disabled={busy||!invoice||!units||reason.length<12} onClick={()=>void post({action:'allocate_invoice',allocation_action:'submit',wallet_id:wallet,invoice_id:invoice,credit_amount:Number(units),notes:reason})}>Ajukan alokasi invoice</button></div>}{allocations.map(x=><div key={str(x.invoice_id)} className="flex flex-wrap items-center gap-2 border-t py-2 text-xs"><span className="flex-1">{str(x.invoice_id)} · {str(x.credits)} credits · {str(x.net_cents)} sen · {str(x.status)} · {str(x.evidence_ref)}</span>{x.status==='pending'&&['approver','finance'].includes(role)&&<><button className={button} disabled={busy||notes.length<12} onClick={()=>void post({action:'allocate_invoice',allocation_action:'approve',wallet_id:wallet,invoice_id:x.invoice_id,notes})}>Approve allocation</button><button className="rounded-lg border px-3 py-2" disabled={busy||notes.length<12} onClick={()=>void post({action:'allocate_invoice',allocation_action:'reject',wallet_id:wallet,invoice_id:x.invoice_id,notes})}>Reject</button></>}</div>)}</section>}
+ <section className="space-y-3 rounded-xl border bg-white p-4"><h2 className="font-bold">Approval queue</h2><label>Catatan review<textarea className={input} value={notes} onChange={e=>setNotes(e.target.value)}/></label>{requests.filter(x=>x.status==='pending_approval').map(x=><div key={str(x.id)} className="flex flex-wrap items-center gap-2 border-t py-2 text-xs"><span className="flex-1">{str(x.transaction_type)} · {str(x.credit_amount)} credits · {str(x.id)} · {str(x.reason)}</span><button className={button} disabled={busy||notes.length<12} onClick={()=>void post({action:'review',request_id:x.id,approve:true,notes})}>Approve</button><button className="rounded-lg border px-3 py-2" disabled={busy||notes.length<12} onClick={()=>void post({action:'review',request_id:x.id,approve:false,notes})}>Reject</button></div>)}</section>
+ {truncated&&<p role="status" className="rounded-lg border border-amber-300 p-3 text-sm">Maksimum 200 baris terbaru per register ditampilkan; bukan seluruh riwayat untuk rekonsiliasi.</p>}
+ {wallet&&<section className="space-y-3 rounded-xl border bg-white p-4"><h2 className="font-bold">Finance retry &amp; exception register</h2><p className="text-xs text-slate-600">Scheduler hanya menyiapkan draft atau mengaitkan invoice yang telah diposting. Tidak ada approval, posting, atau acknowledgement otomatis.</p>{retryAttempts.length===0?<p className="text-sm text-slate-500">Belum ada percobaan scheduler untuk wallet ini.</p>:<div className="overflow-auto"><table className="w-full text-left text-xs"><thead><tr>{['Event','Attempt','Outcome','Reason','Timestamp'].map(x=><th key={x} className="p-2">{x}</th>)}</tr></thead><tbody>{retryAttempts.map(x=><tr key={str(x.event_id)+':'+str(x.attempt_no)} className="border-t">{['event_id','attempt_no','outcome','reason_code','attempted_at'].map(k=><td key={k} className="p-2">{str(x[k])}</td>)}</tr>)}</tbody></table></div>}</section>}
+ {wallet&&selected?.status==='active'&&!legacy&&<FlexGuardServiceRequests key={entity+':'+wallet} entity={entity} wallet={wallet}/>}
+ {wallet&&selected?.status==='active'&&!legacy&&<FlexGuardPortalAdmin key={entity+':'+wallet} entity={entity} wallet={wallet}/>}
+ <section className="space-y-3 rounded-xl border bg-white p-4"><h2 className="font-bold">Finance docking</h2><div className="grid gap-3 sm:grid-cols-3"><label>Approved posting rule ID<input className={input} value={rule} onChange={e=>setRule(e.target.value)}/></label><label>Open GL period ID<input className={input} value={period} onChange={e=>setPeriod(e.target.value)}/></label><label>Existing posted invoice journal ID<input className={input} value={journal} onChange={e=>setJournal(e.target.value)}/></label></div>
+ {ledger.map(x=><div key={str(x.id)} className="flex flex-wrap items-center gap-2 border-t py-2 text-xs"><span className="flex-1">{str(x.transaction_type)} · {str(x.credit_amount)} credits · {str(x.financial_value_cents)} sen · {str(x.id)} · {str(x.docking_status)||'no accounting event'}</span>{!!x.finance_outbox_event_id&&x.docking_status!=='processed'&&<>{role==='finance'&&<button className={button} disabled={busy||!rule} onClick={()=>void post({action:'dock',event_id:x.finance_outbox_event_id,docking_action:['purchase','top_up'].includes(str(x.transaction_type))?'link_purchase':'draft',rule_id:rule,period_id:period||null,journal_id:['purchase','top_up'].includes(str(x.transaction_type))?journal:null})}>{['purchase','top_up'].includes(str(x.transaction_type))?'Link invoice journal':'Create draft'}</button>}{!['purchase','top_up'].includes(str(x.transaction_type))&&!!x.resulting_journal_id&&x.journal_status==='draft'&&['finance','approver'].includes(role)&&<button className={button} disabled={busy||notes.length<12} onClick={()=>void post({action:'journal_command',journal_action:'approve',journal_id:x.resulting_journal_id,notes})}>Approve journal</button>}{x.journal_status==='approved'&&role==='finance'&&<button className={button} disabled={busy||notes.length<12} onClick={()=>void post({action:'journal_command',journal_action:'post',journal_id:x.resulting_journal_id,notes})}>Post journal independently</button>}{role==='approver'&&x.journal_status==='posted'&&<button className={button} disabled={busy} onClick={()=>void post({action:'dock',event_id:x.finance_outbox_event_id,docking_action:'ack'})}>Acknowledge posted journal</button>}</>}</div>)}</section>
+ </main>;
 }

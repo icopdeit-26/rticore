@@ -58,6 +58,7 @@ export const RTICORE_NAVIGATION: readonly RTICoreNavGroup[] = [
   ]},
   {id:'commercial',label:'05 · Commercial, Pricing & Approval',items:[
     item('BoQ Management','/boq',[...COMMERCIAL,'viewer']),
+    item('Service Catalog & Pricing','/erp/service-catalog',['finance','approver']),
     item('Approval Center · Lintas Modul','/approvals',COMMERCIAL),
     item('PO / SPK Verification','/sales/award',['admin','sales','finance','approver','legal']),
     item('Submission & Proposal Evidence','/sales/submission',COMMERCIAL),
@@ -91,10 +92,12 @@ export const RTICORE_NAVIGATION: readonly RTICoreNavGroup[] = [
   {id:'enterprise_erp',label:'12 · ERP Finance, Procurement & Cybersecurity',items:[
     item('Organization & ERP Access','/erp/organization',['admin','approver']),
     item('General Ledger & Journal','/erp/general-ledger',['finance','approver']),
+    item('Operations Center','/erp/operations-center',FINANCE),
     item('Treasury & Payments','/erp/treasury',['admin','finance','approver']),
     item('Human Resources & Workforce','/erp/hr',['admin','approver']),
     item('SIEM / EDR Integrations','/erp/security-integrations',['admin','presales','approver',...DEFENSE]),
     item('Procurement & Accounts Payable','/erp/procurement',['admin','presales','finance','approver']),
+    item('Technical Project Registers','/erp/technical-registers',[...OFFENSE,...GOVERNANCE]),
     item('Cybersecurity Operations','/erp/cyber-operations',['admin','presales','approver',...DEFENSE]),
   ]},
   {id:'administration',label:'11 · Administrasi · Khusus Admin',items:[

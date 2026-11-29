@@ -143,6 +143,13 @@ export const FINANCE_ROLE_CATALOG: FinanceMenuSection[] = [
         ],
       },
       {
+        label: 'Service Catalog & Pricing',
+        href: '/erp/service-catalog',
+        badge: 'Approved rates & pricing',
+        functions: 'Pengelolaan master layanan, rate card, aktivitas, complexity dan snapshot harga dengan persetujuan independen.',
+        features: ['Scope legal entity, versi immutable dan approval limit', 'Harga dihitung dari rate card approved, sebelum pajak'],
+      },
+      {
         label: 'Approval Center · Lintas Modul',
         href: '/approvals',
         badge: '6 Kategori Antrean Finance',
@@ -347,6 +354,13 @@ export const FINANCE_ROLE_CATALOG: FinanceMenuSection[] = [
         ],
       },
       {
+        label: 'Operations Center',
+        href: '/erp/operations-center',
+        badge: 'Read-only native operations',
+        functions: 'Pemantauan antrean maintenance dan percobaan integrasi Finance berdasarkan legal entity yang diotorisasi.',
+        features: ['Status job dan percobaan retry terakhir', 'Tidak melakukan posting, retry atau expiry otomatis'],
+      },
+      {
         label: 'Treasury & Payments',
         href: '/erp/treasury',
         badge: 'Rekening Bank, Instruksi Bayar & Rekonsiliasi',
@@ -386,7 +400,8 @@ export function FinanceWorkspaceGuide({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen || role === 'finance');
-  if (role !== 'finance' && role !== 'admin') return null;
+  // This guide is role-specific UI, not an authorization grant.
+  if (role !== 'finance') return null;
 
   const buildHref = (href: string, preserve?: boolean) =>
     preserve && opportunityId ? `${href}?opportunity_id=${encodeURIComponent(opportunityId)}` : href;

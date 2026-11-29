@@ -1,5 +1,7 @@
 'use client';
 
+import { CamsFinanceInbox } from './CamsFinanceInbox';
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -18,10 +20,10 @@ import {
   RTICORE_DOCKING_EVENT_TYPES,
   type FinanceMenuId,
 } from '@/lib/rti-finance-core';
+import { FINANCE_REGISTERS, registerRows, registerCSV } from '@/lib/finance-registers';
 
 function formatIDRFromCents(cents: number | null | undefined): string {
-  if (cents == null || !Number.isFinite(cents)) return '—';
-  const val = cents / 100;
+  const val = Number(cents || 0) / 100;
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
@@ -36,6 +38,9 @@ interface RTIFinanceWorkstationProps {
 
 export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorkstationProps) {
   const [activeMenu, setActiveMenu] = useState<FinanceMenuId>(initialMenu);
+  const requestRef = useRef<AbortController | null>(null);
+  const actionRef = useRef(false);
+  const [legalEntities, setLegalEntities] = useState<Array<{ id: string; code: string; label: string }>>([]);
   const [selectedEntity, setSelectedEntity] = useState<string>('');
   const [period, setPeriod] = useState<string>(new Date().toISOString().slice(0, 7));
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -46,49 +51,64 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
   const [payload, setPayload] = useState<Record<string, unknown> | null>(null);
 
   // Interactive Form States
-  const [aiQueryText, setAiQueryText] = useState<string>('Project manakah yang berpotensi mengalami cost overrun dan bagaimana proyeksi kas 13 minggu ke depan?');
+  const [aiQueryText, setAiQueryText] = useState<string>('Apakah jurnal posted periode ini seimbang?');
   const [aiResult, setAiResult] = useState<Record<string, unknown> | null>(null);
   const [dockingMode, setDockingMode] = useState<'standalone' | 'docked' | 'multi_entity'>('docked');
-  const [dockingStatus, setDockingStatus] = useState<'connected' | 'disconnected'>('connected');
+  const [dockingEndpoint, setDockingEndpoint] = useState('');
   const [dockingSecret, setDockingSecret] = useState('');
 
-  const requestVersion = useRef(0);
-  const loadFinanceData = useCallback(async () => {
-    const version = ++requestVersion.current;
-    setLoading(true);
+  function invalidateScope() {
+    requestRef.current?.abort();
     setPayload(null);
     setAiResult(null);
+    setFeedback(null);
+    setLoading(true);
+  }
+
+  const loadFinanceData = useCallback(async () => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setPayload(null);
+    setAiResult(null);
+    setLoading(true);
+    setFeedback(null);
     try {
       const q = new URLSearchParams({ menu: activeMenu, period });
       if (selectedEntity) q.set('legal_entity_id', selectedEntity);
-      const headers: Record<string, string> = {};
 
       const res = await fetch(`/api/finance?${q.toString()}`, {
         method: 'GET',
         credentials: 'same-origin',
         cache: 'no-store',
-        headers,
+        signal: controller.signal,
       });
       const json = await res.json();
-      if (version !== requestVersion.current) return;
+      if (controller.signal.aborted) return;
       if (!res.ok || !json.success) {
         setFeedback({ kind: 'err', text: json.message || 'Gagal memuat data RTI Finance' });
       } else {
-        setPayload(json);
+        if (json.menu !== activeMenu || json.period !== period || (selectedEntity && json.legalEntityId !== selectedEntity)) {
+          setFeedback({ kind: 'err', text: 'Respons Finance tidak sesuai konteks permintaan' });
+          return;
+        }
+        setLegalEntities(Array.isArray(json.legalEntities) ? json.legalEntities : []);
         if (!selectedEntity && json.legalEntityId) {
           setSelectedEntity(json.legalEntityId);
+          return;
         }
+        setPayload(json);
       }
     } catch {
-      if (version === requestVersion.current) setFeedback({ kind: 'err', text: 'Tidak dapat menghubungi endpoint /api/finance' });
+      if (!controller.signal.aborted) setFeedback({ kind: 'err', text: 'Tidak dapat menghubungi endpoint /api/finance' });
     } finally {
-      if (version === requestVersion.current) setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [activeMenu, period, selectedEntity]);
 
   useEffect(() => {
     void loadFinanceData();
-    return () => { requestVersion.current++; };
+    return () => requestRef.current?.abort();
   }, [loadFinanceData]);
 
   const currentMenuDef = useMemo(
@@ -107,15 +127,17 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
     );
   }, [searchQuery]);
 
-  const scopedPayload = payload && payload.menu === activeMenu && payload.period === period && (!selectedEntity || payload.legalEntityId === selectedEntity) ? payload : null;
-  const identity = (scopedPayload?.identity as Record<string, unknown>) || {};
-  const kpis = (scopedPayload?.kpis as Record<string, number | boolean | null>) || {};
-  const data = (scopedPayload?.data as Record<string, Array<Record<string, unknown>>>) || {};
-  const legalEntities = (payload?.legalEntities as Array<{ id: string; code: string; label: string }>) || [];
+  const identity = (payload?.identity as Record<string, unknown>) || {};
+  const kpis = (payload?.kpis as Record<string, number | boolean>) || {};
+  const data = (payload?.data as Record<string, Array<Record<string, unknown>>>) || {};
+  const registers = FINANCE_REGISTERS[activeMenu].map(key => ({ key, rows: registerRows(data[key] || []) }));
+  const authorizedMenus = Array.isArray(identity.allowedMenus) ? identity.allowedMenus as string[] : null;
+  // Unverified main API never grants Finance menus. F25 exposes only the independently scoped inbox.
+  const visibleMenus = filteredMenus.filter(m => authorizedMenus ? authorizedMenus.includes(m.id) : m.id === 'F25');
 
   async function executeFinanceAction(body: Record<string, unknown>, successMsg: string) {
-    if (!scopedPayload || loading || busy || !selectedEntity) return;
-    const version = requestVersion.current;
+    if (actionRef.current || !payload || !selectedEntity || loading) return;
+    actionRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -127,44 +149,28 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
         body: JSON.stringify({ ...body, legal_entity_id: selectedEntity }),
       });
       const json = await res.json();
-      if (version !== requestVersion.current) return;
       if (!res.ok || !json.success) {
         setFeedback({ kind: 'err', text: json.message || 'Transaksi ditolak oleh kontrol keuangan' });
       } else {
         setFeedback({ kind: 'ok', text: successMsg });
-        if (body.action === 'configure_docking') {
-          setDockingStatus(body.connection_status === 'disconnected' ? 'disconnected' : 'connected');
-          setDockingSecret('');
-        }
         if (body.action === 'ai_financial_query' && json.insight) {
           setAiResult(json.insight);
+        } else {
+          await loadFinanceData();
         }
-        await loadFinanceData();
       }
     } catch {
       setFeedback({ kind: 'err', text: 'Kesalahan jaringan saat memproses transaksi keuangan' });
     } finally {
+      actionRef.current = false;
       setBusy(false);
     }
   }
 
   function exportCurrentRegisterCSV() {
-    if (!scopedPayload || loading) return;
-    const rows = data.trialBalance || data.journals || [];
-    const header = ['Code/ID', 'Name/Memo', 'Category/Status', 'Debit_Cents', 'Credit_Cents'];
-    const csvLines = [
-      header.join(','),
-      ...rows.map(r =>
-        [
-          JSON.stringify(r.code || r.id || ''),
-          JSON.stringify(r.name || r.memo || ''),
-          JSON.stringify(r.category || r.status || ''),
-          String(r.total_debit_cents ?? r.debit_cents ?? 0),
-          String(r.total_credit_cents ?? r.credit_cents ?? 0),
-        ].join(','),
-      ),
-    ];
-    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    if (!payload || loading || busy) return;
+    const rows = registers.flatMap(register => register.rows.map(row => ({ ...row, reference: register.key + ': ' + row.reference })));
+    const blob = new Blob([registerCSV(rows)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -190,8 +196,8 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                 <span className="rounded bg-[#C0C0C0]/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[#C0C0C0]">
                   {RTI_FINANCE_BRAND.name} V1.0
                 </span>
-                <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-200">
-                  Mode: {dockingMode.toUpperCase()} · {dockingStatus.toUpperCase()}
+                <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                  Finance · {payload ? 'API verified' : 'Belum terverifikasi'}
                 </span>
               </div>
               <h1 className="mt-0.5 text-lg font-extrabold tracking-tight sm:text-xl">
@@ -213,11 +219,12 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
             <select
               aria-label="Pilih Legal Entity"
               value={selectedEntity}
-              onChange={e => setSelectedEntity(e.target.value)}
+              disabled={busy || legalEntities.length === 0}
+              onChange={e => { invalidateScope(); setSelectedEntity(e.target.value); }}
               className="h-9 rounded-xl border border-[#C0C0C0]/30 bg-[#050505]/70 px-3 text-xs font-semibold text-white outline-none"
             >
               {legalEntities.length === 0 ? (
-                <option value="">Legal Entity Default</option>
+                <option value="">Scope belum terverifikasi</option>
               ) : (
                 legalEntities.map(ent => (
                   <option key={ent.id} value={ent.id}>
@@ -231,11 +238,14 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
               type="month"
               aria-label="Periode Akuntansi"
               value={period}
-              onChange={e => setPeriod(e.target.value)}
+              disabled={busy}
+              onChange={e => { invalidateScope(); setPeriod(e.target.value); }}
               className="h-9 rounded-xl border border-[#C0C0C0]/30 bg-[#050505]/70 px-3 text-xs font-semibold text-white outline-none"
             />
 
-            <span className="text-xs font-semibold text-white">Role Aktif: {String(identity.financeRoleLabel || 'Server assigned')}</span>
+            <span className="rounded-xl border border-[#C0C0C0]/40 px-3 py-2 text-xs">
+              Role terverifikasi: {String(identity.financeRoleLabel || 'Belum terverifikasi')}
+            </span>
           </div>
         </div>
       </header>
@@ -253,7 +263,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                 <h2 className="text-sm font-extrabold text-slate-900">25 Kelompok Menu (F01–F25)</h2>
               </div>
               <span className="rounded-lg bg-[#2B124C]/10 px-2 py-0.5 text-xs font-bold text-[#2B124C]">
-                {filteredMenus.length}/25
+                {visibleMenus.length}/25
               </span>
             </div>
 
@@ -261,6 +271,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
+                aria-label="Cari menu Finance"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Cari F01–F25 (PSAK 115, GL, Tax…)"
@@ -268,16 +279,18 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
               />
             </div>
 
-            <nav aria-label="25 Menu RTI Finance" className="max-h-[68vh] space-y-1 overflow-y-auto pr-1">
-              {filteredMenus.map(m => {
+            <nav aria-label="Menu Finance sesuai akses" className="max-h-[68vh] space-y-1 overflow-y-auto pr-1">
+              {visibleMenus.map(m => {
                 const active = m.id === activeMenu;
                 return (
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => setActiveMenu(m.id)}
+                    disabled={busy}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => { if (m.id !== activeMenu) { invalidateScope(); setActiveMenu(m.id); } }}
                     className={[
-                      'flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition',
+                      'flex min-h-11 w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition focus-visible:outline-2 focus-visible:outline-violet-600',
                       active
                         ? 'bg-[#2B124C] font-bold text-white shadow-sm'
                         : 'font-medium text-slate-700 hover:bg-slate-100',
@@ -318,6 +331,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={busy || loading}
                 onClick={() => void loadFinanceData()}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
@@ -326,14 +340,16 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
               </button>
               <button
                 type="button"
+                disabled={!payload || busy || loading || registers.length === 0}
                 onClick={exportCurrentRegisterCSV}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
                 <Download className="h-3.5 w-3.5" />
-                Export XLSX/CSV
+                Export CSV
               </button>
               <button
                 type="button"
+                disabled={!payload || loading || busy}
                 onClick={() => window.print()}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#2B124C] px-3 py-2 text-xs font-semibold text-white hover:bg-[#3c1a69]"
               >
@@ -360,6 +376,8 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
             </div>
           )}
 
+          {activeMenu === 'F25' && !loading && <CamsFinanceInbox key={selectedEntity || 'configured-scope'} entity={selectedEntity} />}
+          {!payload ? <div role="status" className="rounded-2xl bg-white p-5 text-sm text-slate-600">{loading ? 'Memuat data Finance terotorisasi…' : 'Data Finance utama tidak tersedia atau akses ditolak. Tidak ada saldo atau register transaksi utama yang ditampilkan. Inbox CAMSRTI memiliki pemeriksaan akses terpisah.'}</div> : <>
           {/* Global Financial Integrity KPI Strip */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -367,11 +385,11 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                 GL Trial Balance Equilibrium
               </p>
               <p className="mt-1 text-lg font-extrabold text-slate-900">
-                {formatIDRFromCents(typeof kpis.trialBalanceDebitCents === 'number' ? kpis.trialBalanceDebitCents : null)}
+                {kpis.trialBalanceDebitCents == null ? '—' : formatIDRFromCents(Number(kpis.trialBalanceDebitCents))}
               </p>
               <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {kpis.trialBalanceBalanced === true ? 'Debit = Kredit (Balanced)' : kpis.trialBalanceBalanced === false ? 'Unbalanced Exception' : 'Belum tersedia / tidak berwenang'}
+                {kpis.trialBalanceBalanced === true ? 'Debit = Kredit (Balanced)' : kpis.trialBalanceBalanced === false ? 'Unbalanced Exception' : 'Tidak tersedia / akses dibatasi'}
               </p>
             </div>
 
@@ -380,11 +398,11 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                 AR Outstanding (Order-to-Cash)
               </p>
               <p className="mt-1 text-lg font-extrabold text-slate-900">
-                {formatIDRFromCents(typeof kpis.arOutstandingCents === 'number' ? kpis.arOutstandingCents : null)}
+                {kpis.arOutstandingCents == null ? '—' : formatIDRFromCents(Number(kpis.arOutstandingCents))}
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
-                Billed: {formatIDRFromCents(typeof kpis.arBilledCents === 'number' ? kpis.arBilledCents : null)} · Collected:{' '}
-                {formatIDRFromCents(typeof kpis.arCollectedCents === 'number' ? kpis.arCollectedCents : null)}
+                Billed: {kpis.arBilledCents == null ? '—' : formatIDRFromCents(Number(kpis.arBilledCents))} · Collected:{' '}
+                {kpis.arCollectedCents == null ? '—' : formatIDRFromCents(Number(kpis.arCollectedCents))}
               </p>
             </div>
 
@@ -393,10 +411,10 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                 AP Outstanding (Procure-to-Pay)
               </p>
               <p className="mt-1 text-lg font-extrabold text-slate-900">
-                {formatIDRFromCents(typeof kpis.apOutstandingCents === 'number' ? kpis.apOutstandingCents : null)}
+                {kpis.apOutstandingCents == null ? '—' : formatIDRFromCents(Number(kpis.apOutstandingCents))}
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
-                3-Way Matched AP: {formatIDRFromCents(typeof kpis.apApprovedCents === 'number' ? kpis.apApprovedCents : null)}
+                3-Way Matched AP: {kpis.apApprovedCents == null ? '—' : formatIDRFromCents(Number(kpis.apApprovedCents))}
               </p>
             </div>
 
@@ -405,10 +423,10 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                 ICOFR & Docking Health
               </p>
               <p className="mt-1 text-lg font-extrabold text-[#2B124C]">
-                {(typeof kpis.openExceptionsCount === 'number' ? kpis.openExceptionsCount : '—')} Open Exceptions
+                {kpis.openExceptionsCount == null ? '—' : Number(kpis.openExceptionsCount)} Open Exceptions
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
-                DLQ / Failed Events: {(typeof kpis.failedEventsCount === 'number' ? kpis.failedEventsCount : '—')} · Limit:{' '}
+                DLQ / Failed Events: {kpis.failedEventsCount == null ? '—' : Number(kpis.failedEventsCount)} · Limit:{' '}
                 {formatIDRFromCents(Number(identity.approvalLimitCents || 0))}
               </p>
             </div>
@@ -457,17 +475,17 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-bold text-slate-500">Total Recognized Revenue & Growth</p>
                     <p className="mt-1 text-xl font-extrabold text-slate-900">
-                      {formatIDRFromCents(typeof kpis.glRevenueCents === 'number' ? kpis.glRevenueCents : null)}
+                      {kpis.glRevenueCents == null ? '—' : formatIDRFromCents(Number(kpis.glRevenueCents))}
                     </p>
                     <p className="mt-1 text-xs text-slate-600">PSAK 115 Verified Contract Revenue</p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-bold text-slate-500">Gross Profit, EBITDA & Net Profit</p>
                     <p className="mt-1 text-xl font-extrabold text-emerald-700">
-                      {formatIDRFromCents(typeof kpis.glNetIncomeCents === 'number' ? kpis.glNetIncomeCents : null)}
+                      {kpis.glNetIncomeCents == null ? '—' : formatIDRFromCents(Number(kpis.glNetIncomeCents))}
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
-                      Total Expenses: {formatIDRFromCents(typeof kpis.glExpenseCents === 'number' ? kpis.glExpenseCents : null)}
+                      Total Expenses: {kpis.glExpenseCents == null ? '—' : formatIDRFromCents(Number(kpis.glExpenseCents))}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -487,7 +505,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-bold text-slate-500">Working Capital & Liquidity</p>
                     <p className="mt-1 text-xl font-extrabold text-slate-900">
-                      {formatIDRFromCents(typeof kpis.glAssetCents === 'number' && typeof kpis.glLiabilityCents === 'number' ? kpis.glAssetCents - kpis.glLiabilityCents : null)}
+                      {kpis.glAssetCents == null || kpis.glLiabilityCents == null ? '—' : formatIDRFromCents(Number(kpis.glAssetCents) - Number(kpis.glLiabilityCents))}
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
                       13-Week Forecast Buckets: {(data.cashForecasts || []).length}
@@ -496,7 +514,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-bold text-slate-500">AR vs AP Aging Balance</p>
                     <p className="mt-1 text-xl font-extrabold text-slate-900">
-                      {formatIDRFromCents(typeof kpis.arOutstandingCents === 'number' && typeof kpis.apOutstandingCents === 'number' ? kpis.arOutstandingCents - kpis.apOutstandingCents : null)}
+                      {kpis.arOutstandingCents == null || kpis.apOutstandingCents == null ? '—' : formatIDRFromCents(Number(kpis.arOutstandingCents) - Number(kpis.apOutstandingCents))}
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
                       Reconciliations: {(data.reconciliations || []).length} records
@@ -508,7 +526,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                       {(data.taxTransactions || []).length} Tax Records
                     </p>
                     <p className="mt-1 text-xs text-slate-600">
-                      Open ICOFR Exceptions: {(typeof kpis.openExceptionsCount === 'number' ? kpis.openExceptionsCount : '—')}
+                      Open ICOFR Exceptions: {kpis.openExceptionsCount == null ? '—' : Number(kpis.openExceptionsCount)}
                     </p>
                   </div>
                 </div>
@@ -564,7 +582,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-bold text-slate-500">Failed Docking Events</p>
                     <p className="mt-1 text-xl font-extrabold text-rose-700">
-                      {(typeof kpis.failedEventsCount === 'number' ? kpis.failedEventsCount : '—')}
+                      {kpis.failedEventsCount == null ? '—' : Number(kpis.failedEventsCount)}
                     </p>
                   </div>
                 </div>
@@ -580,10 +598,10 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900">
-                    AI Financial Assistant — Read-Only Decision Support (Section 23)
+                    Finance Evidence Assistant — Read-Only Decision Support (Section 23)
                   </h3>
                   <p className="text-xs text-slate-600">
-                    AI tidak diperbolehkan memposting jurnal, menyetujui pembayaran, atau menutup periode secara mandiri.
+                    Ringkasan lokal berbasis jurnal posted pada scope terpilih; bukan proyeksi AI. Tidak dapat memposting jurnal, menyetujui pembayaran, atau menutup periode.
                   </p>
                 </div>
                 <span className="rounded-lg bg-[#2B124C]/10 px-2.5 py-1 text-[11px] font-bold text-[#2B124C]">
@@ -597,15 +615,15 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                   value={aiQueryText}
                   onChange={e => setAiQueryText(e.target.value)}
                   className="h-10 flex-1 rounded-xl border border-slate-200 px-3 text-xs outline-none focus:border-[#2B124C]"
-                  placeholder="Tanyakan analisis varians, proyeksi kas 13 minggu, atau prioritas collection..."
+                  placeholder="Masukkan pertanyaan untuk konteks review jurnal posted…"
                 />
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || loading || !payload || !selectedEntity}
                   onClick={() =>
                     void executeFinanceAction(
-                      { action: 'ai_financial_query', query: aiQueryText },
-                      'Analisis AI Financial Intelligence berhasil dijalankan secara read-only',
+                      { action: 'ai_financial_query', query: aiQueryText, period },
+                      'Ringkasan bukti jurnal berhasil dimuat secara read-only',
                     )
                   }
                   className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2B124C] px-4 py-2 text-xs font-bold text-white hover:bg-[#3c1a69]"
@@ -647,6 +665,8 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <input aria-label="Endpoint docking" value={dockingEndpoint} onChange={e=>setDockingEndpoint(e.target.value)} placeholder="Endpoint RTICore" className="h-9 rounded-xl border px-3 text-xs" />
+                  <input aria-label="Webhook secret" type="password" autoComplete="new-password" value={dockingSecret} onChange={e=>setDockingSecret(e.target.value)} placeholder="Webhook secret (min. 32)" className="h-9 rounded-xl border px-3 text-xs" />
                   <select
                     value={dockingMode}
                     onChange={e => setDockingMode(e.target.value as 'standalone' | 'docked' | 'multi_entity')}
@@ -656,26 +676,26 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                     <option value="docked">Mode B — RTICore Docked</option>
                     <option value="multi_entity">Mode C — Enterprise Multi-Entity</option>
                   </select>
-                  <input type="password" aria-label="Docking secret" autoComplete="new-password" value={dockingSecret} onChange={e => setDockingSecret(e.target.value)} minLength={32} maxLength={512} placeholder="Secret (min. 32 karakter)" className="h-9 rounded-xl border border-slate-200 px-3 text-xs" />
                   <button
                     type="button"
-                    disabled={busy || loading || !scopedPayload || dockingSecret.length < 32 || dockingSecret.trim() !== dockingSecret}
+                    disabled={busy || dockingSecret.length < 32 || dockingEndpoint.length < 5 || !['super_admin','cfo'].includes(String(identity.financeRole))}
                     onClick={() => {
-                      const nextStatus = dockingStatus === 'connected' ? 'disconnected' : 'connected';
+                      const nextStatus = 'disconnected';
                       void executeFinanceAction(
                         {
                           action: 'configure_docking',
                           operating_mode: dockingMode,
                           connection_status: nextStatus,
-                          rticore_endpoint: 'https://rticore.store',
+                          rticore_endpoint: dockingEndpoint,
                           webhook_secret: dockingSecret,
                         },
-                        `Status RTICore Docking diperbarui ke ${nextStatus.toUpperCase()} (data historis tetap dipertahankan)`,
+                        'Konfigurasi docking tersimpan; konektivitas aktual belum diverifikasi.',
                       );
+                      setDockingSecret('');
                     }}
                     className="rounded-xl bg-[#2B124C] px-3 py-2 text-xs font-bold text-white"
                   >
-                    {dockingStatus === 'connected' ? 'Disconnect RTICore (Safe)' : 'Connect RTICore'}
+                    Simpan konfigurasi docking
                   </button>
                 </div>
               </div>
@@ -733,7 +753,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                 <div className="max-h-64 space-y-1.5 overflow-y-auto text-xs">
                   {FINANCIAL_CLOSING_17_CHECKLIST.map(item => (
                     <div key={item.code} className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-1.5">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                      <ClipboardList className="h-3.5 w-3.5 text-slate-500" />
                       <span className="font-mono font-bold text-[#2B124C]">{item.code}</span>
                       <span className="text-slate-700">{item.label}</span>
                     </div>
@@ -755,7 +775,7 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
                         IC-{String(idx + 1).padStart(2, '0')} · {ctrl}
                       </span>
                       <span className="rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                        ACTIVE
+                        CATALOG
                       </span>
                     </div>
                   ))}
@@ -764,65 +784,31 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
             </div>
           )}
 
-          {/* =============================================================== */}
-          {/* TRANSACTION & LEDGER DATA GRID FOR CURRENT ACTIVE MENU          */}
-          {/* =============================================================== */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  Live Transaction Register & Subledger Drill-Down ({currentMenuDef.id})
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Seluruh angka bersumber langsung dari tabel D1/PostgreSQL (`_cents` integer precision) dengan audit trail penuh.
-                </p>
-              </div>
-              <span className="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-700">
-                Periode: {period}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-600">
-                    <th className="px-3 py-2.5">Kode / Referensi</th>
-                    <th className="px-3 py-2.5">Deskripsi / Akun / Entitas</th>
-                    <th className="px-3 py-2.5">Klasifikasi / Status</th>
-                    <th className="px-3 py-2.5 text-right">Debit / Nilai (IDR)</th>
-                    <th className="px-3 py-2.5 text-right">Kredit / Realisasi (IDR)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(data.trialBalance || []).length === 0 && (data.journals || []).length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
-                        Belum ada transaksi terposting pada Legal Entity & Periode terpilih. Gunakan API atau form transaksi untuk memposting.
-                      </td>
-                    </tr>
-                  ) : (
-                    (data.trialBalance || []).map(row => (
-                      <tr key={String(row.id)} className="hover:bg-slate-50">
-                        <td className="px-3 py-2 font-mono font-bold text-[#2B124C]">{String(row.code)}</td>
-                        <td className="px-3 py-2 font-medium text-slate-800">{String(row.name)}</td>
-                        <td className="px-3 py-2">
-                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-700">
-                            {String(row.category)}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold text-slate-900">
-                          {formatIDRFromCents(Number(row.total_debit_cents || 0))}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono font-semibold text-slate-900">
-                          {formatIDRFromCents(Number(row.total_credit_cents || 0))}
-                        </td>
+          {registers.map(register => (
+            <div key={register.key} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 className="text-base font-extrabold text-slate-900">{currentMenuDef.id} · {register.key}</h3>
+              <p className="mb-3 text-xs text-slate-500">Register dari API sesuai hak akses. Filter periode berlaku sesuai dataset server; daftar ini bukan laporan audit lengkap.</p>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead><tr className="border-b bg-slate-50">
+                    {['Referensi','Deskripsi','Status','Debit / Nilai (IDR)','Kredit / Realisasi (IDR)'].map(label => <th key={label} className="px-3 py-2">{label}</th>)}
+                  </tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {register.rows.length === 0 ? <tr><td colSpan={5} className="p-4 text-slate-500">Tidak ada baris yang dikembalikan oleh API.</td></tr> : register.rows.map((row, i) => (
+                      <tr key={row.reference + ':' + i}>
+                        <td className="px-3 py-2 font-mono">{row.reference || '—'}</td>
+                        <td className="px-3 py-2">{row.description || '—'}</td>
+                        <td className="px-3 py-2">{row.status || '—'}</td>
+                        <td className="px-3 py-2">{/^-?\d+$/.test(row.debit) ? formatIDRFromCents(Number(row.debit)) : '—'}</td>
+                        <td className="px-3 py-2">{/^-?\d+$/.test(row.credit) ? formatIDRFromCents(Number(row.credit)) : '—'}</td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          ))}
+          </>}
         </section>
       </div>
     </div>

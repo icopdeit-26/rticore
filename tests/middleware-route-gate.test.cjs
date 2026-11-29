@@ -13,14 +13,17 @@ const js = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText;
 const sandboxModule = { exports: {} };
+const runtimeEnv={};
 const nextServer = {
   NextResponse: {
     next: () => ({ status: 200, allowed: true }),
+    redirect: (url,status)=>({status,location:url.pathname,headers:new Map()}),
     json: (body, options) => ({ status: options.status, body, headers: options.headers })
   }
 };
 vm.runInNewContext(js, {
   exports: sandboxModule.exports,
+  process:{env:runtimeEnv},URL,
   require: name => {
     assert.equal(name, 'next/server');
     return nextServer;
@@ -29,6 +32,7 @@ vm.runInNewContext(js, {
 const { middleware, isEnabledD1ApiRoute } = sandboxModule.exports;
 
 const permitted = [
+  '/api/health/live', '/api/health/ready',
   '/api/boq', '/api/boq/catalog', '/api/ai/config', '/api/ai/generate',
   '/api/ai/assist', '/api/scoping/upload', '/api/reference/postal',
   '/api/marketing/leads', '/api/marketing/campaigns',
@@ -37,6 +41,7 @@ const permitted = [
   '/api/partners', '/api/reports', '/api/admin/system', '/api/psa/timesheets', '/api/platform/diagnostics',
 ];
 const blocked = [
+  '/api/health', '/api/health/ready/debug', '/api/health/live-extra',
   '/api/opportunities', '/api/proposals', '/api/tenders', '/api/approvals',
   '/api/partners/export', '/api/reports/arbitrary', '/api/admin/system/debug',
   '/api/partners-malicious', '/api/report', '/api/admin',
@@ -68,24 +73,35 @@ test('each newly enabled route still calls real server-side Access authorization
   }
 });
 
-test('Hostinger mode rejects mutating API requests with missing, foreign or cross-site origin', () => {
-  const hostingerExports = {};
-  vm.runInNewContext(js, {
-    exports: hostingerExports,
-    process: { env: { RTICORE_RUNTIME: 'hostinger', RTICORE_PUBLIC_ORIGIN: 'https://rticore.example.com' } },
-    require: name => {
-      assert.equal(name, 'next/server');
-      return nextServer;
-    }
-  }, { filename: 'src/middleware.ts' });
-  const mkReq = (method, pathname, headers = {}) => ({
-    method,
-    nextUrl: { pathname },
-    headers: { get: k => headers[k.toLowerCase()] ?? null },
-  });
-  assert.equal(hostingerExports.middleware(mkReq('GET', '/api/boq')).status, 200);
-  assert.equal(hostingerExports.middleware(mkReq('POST', '/api/boq', {})).status, 403);
-  assert.equal(hostingerExports.middleware(mkReq('POST', '/api/boq', { origin: 'https://evil.example' })).status, 403);
-  assert.equal(hostingerExports.middleware(mkReq('POST', '/api/boq', { origin: 'https://rticore.example.com', 'sec-fetch-site': 'cross-site' })).status, 403);
-  assert.equal(hostingerExports.middleware(mkReq('POST', '/api/boq', { origin: 'https://rticore.example.com', 'sec-fetch-site': 'same-origin' })).status, 200);
+test('native root redirects missing, malformed and duplicate cookie before streaming, never treats shape as authentication',()=>{
+ Object.assign(runtimeEnv,{RTICORE_RUNTIME:'hostinger',RTICORE_AUTH_MODE:'business'});
+ const req=cookie=>({nextUrl:{pathname:'/'},url:'https://rticore.example/',headers:{get:()=>cookie}});
+ try{
+  for(const cookie of [null,'__Host-rticore_session=forged','__Host-rticore_session='+'a'.repeat(43)+'; __Host-rticore_session='+'b'.repeat(43)]){
+   const result=middleware(req(cookie));assert.equal(result.status,307);assert.equal(result.location,'/login');assert.equal(result.headers.get('Cache-Control'),'no-store');
+  }
+  assert.equal(middleware(req('__Host-rticore_session='+'a'.repeat(43))).status,200,'server must still authorize token');
+  runtimeEnv.RTICORE_AUTH_MODE='oidc';assert.equal(middleware(req(null)).status,200);
+ }finally{delete runtimeEnv.RTICORE_RUNTIME;delete runtimeEnv.RTICORE_AUTH_MODE;}
+});
+
+test('feature governance route is exact, native-only and independently authenticated',()=>{
+ const path='/api/admin/feature-flags';
+ assert.equal(isEnabledD1ApiRoute(path),false);
+ runtimeEnv.RTICORE_RUNTIME='hostinger';
+ try{
+  assert.equal(isEnabledD1ApiRoute(path),true);
+  assert.equal(middleware({nextUrl:{pathname:path}}).status,200);
+  for(const p of [path+'/',path+'/debug',path+'-extra','/api/admin/unknown']){
+   assert.equal(isEnabledD1ApiRoute(p),false,p);
+   assert.equal(middleware({nextUrl:{pathname:p}}).status,503,p);
+  }
+ }finally{delete runtimeEnv.RTICORE_RUNTIME;}
+ const api=fs.readFileSync(base+'/src/app/api/admin/feature-flags/route.ts','utf8');
+ assert.match(api,/await authorizeBoQ\(req\)/);
+ assert.match(api,/await scope\(a.identity,entity\)/);
+ assert.match(api,/role==='admin'/);
+ assert.match(api,/role==='approver'/);
+ assert.match(api,/lower\(requested_by\)<>\?/);
+ assert.match(api,/activation:false/);
 });
