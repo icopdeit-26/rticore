@@ -311,3 +311,17 @@ test('frozen pricing evidence rejects non-object calculations even with matching
  assert.equal((await valid.run()).status,200);
  assert.match(fs.readFileSync('src/app/erp/service-catalog/PricingEvidence.tsx','utf8'),/Array\.isArray\(b\.calculation\)/);
 });
+
+test('Finance outbox rejects non-object serialized payloads before preparing SQL',async()=>{
+ const code=ts.transpileModule(fs.readFileSync('src/lib/finance-docking-bridge.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const exp={};
+ vm.runInNewContext(code,{exports:exp,crypto:require('node:crypto').webcrypto,TextEncoder,require:n=>{if(n==='./sales-workflow')return {TENANT:'test'};throw Error(n);}});
+ let calls=0;
+ const db={prepare:()=>{calls++;return {bind:(...args)=>args};}};
+ const base={legalEntityId:'entity-a',eventType:'contract.approved',sourceDocumentId:'contract-a',idempotencyKey:'test-key-123'};
+ for(const payload of [null,[],false,123,'text',{toJSON:()=>null},{toJSON:()=>[]},{toJSON:()=>undefined}]) await assert.rejects(exp.buildFinanceOutboxStatement(db,{...base,payload}),/INVALID finance payload/);
+ assert.equal(calls,0);
+ const result=await exp.buildFinanceOutboxStatement(db,{...base,payload:{amount:100}});
+ assert.equal(calls,1);
+ assert.equal(await exp.verifyFinancePayload(result.stmt[7],result.stmt[8]),true);
+});

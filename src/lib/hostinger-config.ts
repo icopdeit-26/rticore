@@ -36,7 +36,7 @@ export function validateNativeOIDC(e: Record<string, string | undefined>) {
   catch { throw new Error('Hostinger requires an HTTPS OIDC realm issuer'); }
   if (issuer.protocol !== 'https:' || issuer.username || issuer.password || issuer.search || issuer.hash ||
       !/^\/realms\/[A-Za-z0-9_-]+$/.test(issuer.pathname) ||
-      issuer.hostname.endsWith('.cloudflareaccess.com'))
+      (issuer.hostname==='cloudflareaccess.com'||issuer.hostname.endsWith('.cloudflareaccess.com')))
     throw new Error('Hostinger requires an independent HTTPS Keycloak realm issuer');
   const clientId = e.RTICORE_OIDC_CLIENT_ID || '';
   const audience = e.RTICORE_OIDC_AUDIENCE || '';

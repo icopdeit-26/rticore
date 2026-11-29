@@ -17,3 +17,7 @@ test('business IAM requires canonical base64 encoding of its 32-byte key',()=>{
  assert.deepEqual(Buffer.from(noncanonical,'base64'),Buffer.from(key,'base64'));
  assert.throws(()=>validateHostingerConfig({...business,RTICORE_IAM_ENCRYPTION_KEY:noncanonical}));
 });
+
+test('startup rejects the bare Cloudflare Access hostname as well as subdomains',()=>{
+ assert.throws(()=>validateHostingerConfig({...good,RTICORE_OIDC_ISSUER:'https://cloudflareaccess.com/realms/rticore'}));
+});

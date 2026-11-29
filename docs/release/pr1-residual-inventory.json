@@ -1,7 +1,7 @@
 {
   "source": "d9219ab257843cb21f2714b6937a8b1263a7fbae",
-  "baseline": "c8bff519f4e05dc41defdac5e2868f7a2db79ba7",
-  "scope": "All 155 changed paths from PR #1 at pinned source HEAD; refreshed against candidate c8bff519 before remediation. Blob classification only; independent review remains required.",
+  "baseline": "4c5bb9f33039becd19e010c7b4eb15b3c3378b7c",
+  "scope": "All 155 changed paths from PR #1 at pinned source HEAD; refreshed from verified original and candidate trees, including same-commit target updates. Classification is not semantic closure or independent acceptance.",
   "files": [
     {
       "path": ".gitattributes",
@@ -564,7 +564,7 @@
     {
       "path": "src/app/api/erp/enterprise-approvals/route.ts",
       "source": "d31329262e14b1925ab24cfb0e0aaacfa23f737f",
-      "target": "f44f9d62bff6ac4b0da095d84be5b143d22ee24c",
+      "target": "7db2ae3b761a24a1ecd77bfeb30908f33dd83727",
       "disposition": "semantic-review"
     },
     {
@@ -582,19 +582,19 @@
     {
       "path": "src/app/api/erp/flexguard-enterprise/route.ts",
       "source": "370b351921efd7ce594060be55d24d0c7f2ab0e0",
-      "target": "4ee272fa2e28336003cac2127d295e86ace976aa",
+      "target": "963c2d7d5ba7004c2b9fc59f1964752e27a838b3",
       "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/erp/operations-jobs/route.ts",
       "source": "5894f391ae87845bcd583169f6346920482bad67",
-      "target": "f9919305c35049d00a3b90befc3fd3ed8adb62b8",
+      "target": "19095fab6577e6052a083dc690afb26d3de1597e",
       "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/erp/pricing-engine/route.ts",
       "source": "ef6870d0abda75cfafabe80ef98bcdb85c1b71df",
-      "target": "a58c27e9a1c0d16b883d5d7b599d0551985ec5f6",
+      "target": "ee0264fb41955e83e78170c92a6f6a8cb3f9b368",
       "disposition": "semantic-review"
     },
     {
@@ -606,13 +606,13 @@
     {
       "path": "src/app/api/erp/service-catalog/route.ts",
       "source": "19b60ec6e026449a5a379dfdf5751251f77ef4c6",
-      "target": "101612d2c36a077efb0719b3a83077ba20f5dbd3",
+      "target": "26ab67eef48198816694764e64f78b7261480619",
       "disposition": "semantic-review"
     },
     {
       "path": "src/app/api/finance/route.ts",
       "source": "dc928a0de62119e965eac870372b3abd0bddfa51",
-      "target": "419b705e8b7f7d725a30d6c85f3b6f796fa6d5c7",
+      "target": "1c426cc6b1636427438c7d1551c36f952a22dcf9",
       "disposition": "semantic-review"
     },
     {
@@ -690,7 +690,7 @@
     {
       "path": "src/app/erp/service-catalog/page.tsx",
       "source": "3981d135f69002097f4909d48233ecd659c5d6e6",
-      "target": "7de8d969988bf5578fb561946160c3e02069ddef",
+      "target": "056431f6d643cebc96d130566e12ffe0417b69bc",
       "disposition": "semantic-review"
     },
     {
@@ -744,13 +744,13 @@
     {
       "path": "src/lib/enterprise-pricing-engine.ts",
       "source": "e0dfedead197d957eec4355272283adabb405693",
-      "target": "18d26566475a4536ea2d7173fa6a065a3ca4061b",
+      "target": "e4fea38069b8cc6700e7a4deb5e4ad8c2f6a8a91",
       "disposition": "semantic-review"
     },
     {
       "path": "src/lib/finance-docking-bridge.ts",
       "source": "a0b3798c5cc2370571af1a460073cb7dd7a0e272",
-      "target": "eeb99b4762bd3f1c4aae29a4a29716aa8e4bf9c2",
+      "target": "9308a5aa32894cfc6b6ad5ec5632ce0800097768",
       "disposition": "semantic-review"
     },
     {
@@ -768,7 +768,7 @@
     {
       "path": "src/lib/hostinger-config.ts",
       "source": "a7ff9b677176e645b4142afaddaeaafb67c5d9ca",
-      "target": "8e6a1bed706150ea114c65ba189fffc069ab0141",
+      "target": "845edf6c166da5f52a7f654b3f2ba28420d16b93",
       "disposition": "semantic-review"
     },
     {
@@ -780,7 +780,7 @@
     {
       "path": "src/lib/native-session.ts",
       "source": "04bef1f4cb5dee328f913a18f4d7851d11e700f2",
-      "target": "5ee681bf72e3152d59352398dbd25ba0f522f995",
+      "target": "a166e08c00fe66f62821629be1a98c8b3dbe0b20",
       "disposition": "semantic-review"
     },
     {
@@ -852,8 +852,8 @@
     {
       "path": "tests/hostinger-config.test.mjs",
       "source": "86e415ee179645d7f2680184c7d86a2a3a9489b2",
-      "target": "86e415ee179645d7f2680184c7d86a2a3a9489b2",
-      "disposition": "identical"
+      "target": "9bf0fc6cba7513c0d32d18a17c95f46c3aefe0e7",
+      "disposition": "semantic-review"
     },
     {
       "path": "tests/hostinger-postgres-server.test.cjs",
@@ -888,7 +888,7 @@
     {
       "path": "tests/native-session.test.mjs",
       "source": "e561e1b6c075169004608a781bdbe9e017f53f24",
-      "target": "fa9189ad9e7c0a75f42179dc0df64e1963629b4b",
+      "target": "30af33702a94251eca0ce8bdda17d734188a5645",
       "disposition": "semantic-review"
     },
     {
