@@ -1,4 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
+// Load the real guard into the same runtime environment as the route fixture.
+function nativeGuard(env){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/native-session.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,URL,process:{env}});return exports;}
 function fixture(name,{role='finance',preview=false,enabled=true,authenticated=true,row=null,rows=[],failed=false,body={},origin='https://example.invalid'}={}){
  const source=fs.readFileSync('src/app/api/erp/'+name+'/route.ts','utf8'),exp={},queries=[];
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -271,6 +273,7 @@ test('COD-10 CAMS inbox rejects ambiguous selectors and distinguishes unavailabl
   vm.runInNewContext(code,{exports,URL,Response,process:{env:{CAMS_FINANCE_DOCKING_ENABLED:'true',CAMS_FINANCE_LEGAL_ENTITY_ID:'entity-a'}},require:n=>{
    if(n==='@/lib/boq-auth')return {privateHeaders:{'Cache-Control':'no-store'},authorizeBoQ:async()=>({ok:true,identity:{db,email:'review@example.invalid',role:'finance',rolePreview:false}})};
    if(n==='@/lib/cams-runtime-boundary')return {camsDatabaseMode:()=> 'hostinger',camsInboxScope:(_env,e)=>e==='entity-a'?{entity:e,source:'cams-a'}:null,camsReviewAllowed:()=>false};
+   if(n==='@/lib/native-session')return nativeGuard({RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:'https://example.invalid'});
    if(n==='@/lib/cams-review-actions'||n==='@/lib/bounded-json')return {};
    if(n==='@/lib/sales-workflow')return {TENANT:'defendit360'};
    throw Error(n);
@@ -333,8 +336,8 @@ test('native PSA denies role preview and requires legal entity Finance scope bef
  const code=ts.transpileModule(fs.readFileSync('src/app/api/psa/timesheets/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const exp={},queries=[];let preview=true;const body={action:'review',id:'ts-a',version:1,approve:true,notes:'Independent approval evidence'};
  const db={prepare:sql=>({bind:(...args)=>{queries.push({sql,args});return {first:async()=>sql.includes('FROM rticore_project_timesheets')?{project_id:'p-a',created_by:'maker@example.invalid',status:'submitted',version:1,cost_snapshot_cents:100}:null,all:async()=>({success:true,results:[]})};}})};
- vm.runInNewContext(code,{exports:exp,URL,Response,process:{env:{RTICORE_RUNTIME:'hostinger'}},require:n=>{if(n==='@/lib/boq-auth')return {privateHeaders:{},authorizeBoQ:async()=>({ok:true,identity:{db,email:'finance@example.invalid',role:'finance',rolePreview:preview}})};if(n==='@/lib/bounded-json')return {readBoundedJSON:async()=>body,RequestBodyError:Error};if(n==='@/lib/sales-workflow')return {TENANT:'test',safeID:x=>typeof x==='string'&&x.length>0};if(n==='@/lib/offense-team'||n==='@/lib/governance-team'||n==='@/lib/itdev-team')return {isOffenseRole:()=>false,isGovernanceRole:()=>false,isITDevRole:()=>false};if(n==='@/lib/sales-transactions')return {atomicSales:async()=>assert.fail('unauthorized write')};return {};}});
- const req={url:'https://example.invalid/api/psa/timesheets',headers:new Headers()};
+ vm.runInNewContext(code,{exports:exp,URL,Response,process:{env:{RTICORE_RUNTIME:'hostinger'}},require:n=>{if(n==='@/lib/boq-auth')return {privateHeaders:{},authorizeBoQ:async()=>({ok:true,identity:{db,email:'finance@example.invalid',role:'finance',rolePreview:preview}})};if(n==='@/lib/bounded-json')return {readBoundedJSON:async()=>body,RequestBodyError:Error};if(n==='@/lib/sales-workflow')return {TENANT:'test',safeID:x=>typeof x==='string'&&x.length>0};if(n==='@/lib/offense-team'||n==='@/lib/governance-team'||n==='@/lib/itdev-team')return {isOffenseRole:()=>false,isGovernanceRole:()=>false,isITDevRole:()=>false};if(n==='@/lib/sales-transactions')return {atomicSales:async()=>assert.fail('unauthorized write')};if(n==='@/lib/native-session')return nativeGuard({RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:'https://example.invalid'});return {};}});
+ const req={url:'https://example.invalid/api/psa/timesheets',method:'POST',headers:new Headers({origin:'https://example.invalid'})};
  assert.equal((await exp.GET(req)).status,403);assert.equal((await exp.POST(req)).status,403);assert.equal(queries.length,0);
  preview=false;assert.equal((await exp.GET({...req,url:req.url+'?project_id=a&project_id=b'})).status,422);assert.equal(queries.length,0);
  assert.equal((await exp.GET(req)).status,200);assert.match(queries[0].sql,/fa.legal_entity_id=ps.legal_entity_id/);assert.match(queries[0].sql,/rticore_fg_actor_role/);

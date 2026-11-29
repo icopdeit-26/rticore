@@ -152,7 +152,7 @@ test('R08 invalid JSON never becomes a record',async()=>{
 });
 
 test('R09 native AI rejects role preview, missing or cross-site origin, non-OpenAI, no consent and secret data before effects',async()=>{
- const old=process.env.RTICORE_RUNTIME;process.env.RTICORE_RUNTIME='hostinger';
+ const old=process.env.RTICORE_RUNTIME,oldOrigin=process.env.RTICORE_PUBLIC_ORIGIN;process.env.RTICORE_RUNTIME='hostinger';process.env.RTICORE_PUBLIC_ORIGIN=origin;
  try{
   const base={purpose:'scoping',provider:'auto',confirmed:true,prompt:'Analisis layanan untuk proyek sintetis'};
   const cases=[
@@ -170,7 +170,7 @@ test('R09 native AI rejects role preview, missing or cross-site origin, non-Open
    const r=await api.POST(new Request(origin+'/api/ai/assist',{method:'POST',headers:{'Content-Type':'application/json',...c.headers},body:JSON.stringify(c.body)}));
    assert.equal(r.status,c.status);assert.deepEqual(db.calls,[]);
   }
- }finally{if(old===undefined)delete process.env.RTICORE_RUNTIME;else process.env.RTICORE_RUNTIME=old;}
+ }finally{if(old===undefined)delete process.env.RTICORE_RUNTIME;else process.env.RTICORE_RUNTIME=old;if(oldOrigin===undefined)delete process.env.RTICORE_PUBLIC_ORIGIN;else process.env.RTICORE_PUBLIC_ORIGIN=oldOrigin;}
 });
 test('R10 injected approval request can only return untrusted draft; no financial mutation',async()=>{
  const writes=[];

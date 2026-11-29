@@ -71,6 +71,7 @@ function api(db){
     return role?{ok:true,identity:{email,role,db}}:{ok:false,response:Response.json({success:false},{status:401})};
    }};
   if(p==='@/lib/sales-workflow')return loadDomain('sales-workflow',modules);
+  if(p==='@/lib/native-session')return loadDomain('native-session',modules);
   if(p==='@/lib/marketing-lead')return loadDomain('marketing-lead',modules);
   if(p==='@/lib/indonesia-postal')return loadDomain('indonesia-postal',modules);
   throw Error('Unexpected route import '+p);
