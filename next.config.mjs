@@ -1,3 +1,7 @@
+import { fileURLToPath } from 'node:url';
+
+const sourceRoot = fileURLToPath(new URL('./src/', import.meta.url));
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -21,6 +25,8 @@ const nextConfig = {
   },
   serverExternalPackages: ['unpdf'],
   webpack: (config, { isServer }) => {
+    // Explicit absolute alias matches tsconfig; preserve Next's built-in aliases.
+    config.resolve.alias = { ...config.resolve.alias, '@': sourceRoot };
     if (!isServer) {
       config.resolve.fallback = {
         ...config.resolve.fallback,

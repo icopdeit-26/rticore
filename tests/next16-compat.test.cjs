@@ -47,3 +47,40 @@ test('Hostinger build worker limits are active without environment overrides', a
   assert.equal(config.experimental.workerThreads, false);
   assert.equal(config.experimental.staticGenerationMaxConcurrency, 1);
 });
+
+test('Hostinger checkout preflight detects missing and incorrectly cased sources', async () => {
+  const { verifyHostingerSources, requiredHostingerSources } = await import('../scripts/verify-hostinger-sources.mjs');
+  const os = require('node:os');
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'rticore-source-'));
+  try {
+    for (const relative of requiredHostingerSources) {
+      const file = path.join(fixture, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, relative === 'tsconfig.json'
+        ? JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } }) : 'fixture');
+    }
+    assert.doesNotThrow(() => verifyHostingerSources(fixture));
+    const original = path.join(fixture, 'src/components/ui/CompactSelect.tsx');
+    const wrong = path.join(fixture, 'src/components/ui/compactselect.tsx');
+    fs.unlinkSync(original);
+    fs.writeFileSync(wrong, 'fixture');
+    assert.throws(() => verifyHostingerSources(fixture), /CompactSelect\.tsx/);
+    fs.unlinkSync(wrong);
+    fs.writeFileSync(original, 'fixture');
+    fs.writeFileSync(path.join(fixture, 'tsconfig.json'), '{}');
+    assert.throws(() => verifyHostingerSources(fixture), /Invalid tsconfig alias/);
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('Hostinger webpack resolves @ to the absolute src path and retains existing aliases', async () => {
+  const { default: config } = await import('../next.config.mjs');
+  for (const isServer of [true, false]) {
+    const result = config.webpack({ resolve: { alias: { existing: 'keep' } } }, { isServer });
+    assert.equal(path.resolve(result.resolve.alias['@']), path.join(root, 'src'));
+    assert.equal(result.resolve.alias.existing, 'keep');
+  }
+  const { verifyHostingerSources } = await import('../scripts/verify-hostinger-sources.mjs');
+  assert.doesNotThrow(() => verifyHostingerSources(root));
+});
