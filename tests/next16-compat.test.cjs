@@ -7,12 +7,12 @@ const root = path.resolve(__dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const nextConfig = fs.readFileSync(path.join(root, 'next.config.mjs'), 'utf8');
 
-test('Next.js 16.4.2 and React 19 use pinned matching versions', () => {
-  assert.equal(pkg.dependencies.next, '16.4.2');
+test('Next.js 16.4.5 security patch and React 19 use pinned matching versions', () => {
+  assert.equal(pkg.dependencies.next, '16.4.5');
   assert.equal(pkg.dependencies.react, '19.2.0');
   assert.equal(pkg.dependencies['react-dom'], '19.2.0');
-  assert.match(pkg.devDependencies['@types/react'], /^\^19\./);
-  assert.match(pkg.devDependencies['@types/react-dom'], /^\^19\./);
+  assert.match(pkg.dependencies['@types/react'], /^\^19\./);
+  assert.match(pkg.dependencies['@types/react-dom'], /^\^19\./);
 });
 
 test('Next.js 16 builds with webpack while custom webpack config remains', () => {
@@ -83,4 +83,48 @@ test('Hostinger webpack resolves @ to the absolute src path and retains existing
   }
   const { verifyHostingerSources } = await import('../scripts/verify-hostinger-sources.mjs');
   assert.doesNotThrow(() => verifyHostingerSources(root));
+});
+
+
+test('Hostinger production-only installs include CSS and TypeScript build dependencies', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  const buildDependencies = {
+    tailwindcss: '^3.4.17', postcss: '^8.5.1', autoprefixer: '^10.4.20',
+    typescript: '^5.7.3', '@types/node': '^22.13.1',
+    '@types/react': '^19.2.0', '@types/react-dom': '^19.2.0',
+  };
+  assert.deepEqual(lock.packages[''].dependencies, pkg.dependencies);
+  assert.deepEqual(lock.packages[''].devDependencies, pkg.devDependencies);
+  for (const [name, range] of Object.entries(buildDependencies)) {
+    assert.equal(pkg.dependencies[name], range, name);
+    assert.equal(pkg.devDependencies[name], undefined, name);
+    const entry = lock.packages['node_modules/' + name];
+    assert.ok(entry, name);
+    assert.notEqual(entry.dev, true, name);
+    assert.notEqual(entry.devOptional, true, name);
+    assert.ok(require.resolve(name === 'typescript' ? 'typescript' : name.startsWith('@types/') ? name + '/package.json' : name, { paths: [root] }), name);
+  }
+  assert.ok(pkg.devDependencies.playwright);
+  assert.ok(pkg.devDependencies.esbuild);
+});
+
+
+test('Next security patch locks and installs matching framework and SWC versions', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  const version = '16.4.5'; // GHSA-mfr8-8qww-v76h patched release
+  assert.equal(pkg.dependencies.next, version);
+  assert.equal(lock.packages[''].dependencies.next, version);
+  assert.equal(require('next/package.json').version, version);
+  const next = lock.packages['node_modules/next'];
+  assert.equal(next.version, version);
+  assert.equal(next.dependencies['@next/env'], version);
+  const swc = Object.entries(next.optionalDependencies).filter(([name]) => name.startsWith('@next/swc-'));
+  assert.ok(swc.length > 0);
+  for (const name of ['next', '@next/env', ...swc.map(([name]) => name)]) {
+    const row = lock.packages['node_modules/' + name];
+    assert.equal(row.version, version, name);
+    assert.match(row.integrity, /^sha512-/, name);
+    assert.ok(row.resolved.startsWith('https://registry.npmjs.org/'), name);
+  }
+  for (const [name, range] of swc) assert.equal(range, version, name);
 });

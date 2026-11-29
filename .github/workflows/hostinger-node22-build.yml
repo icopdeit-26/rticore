@@ -66,32 +66,30 @@ jobs:
       - run: npm run build
       - run: test -f .next/BUILD_ID
 
-  # Temporary read-only lockfile generation; remove after reconciliation.
-  security-lock-reconciliation:
+  production-only-build:
+    name: Hostinger production-only dependency build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
+    env:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - run: npm install --global npm@11.9.0
-      - name: Generate npm registry-backed lockfile delta
+          cache: npm
+      - name: Clean install without devDependencies (Hostinger reproduction)
         run: |
-          cp package-lock.json /tmp/rticore-lock-before.json
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          node <<'NODE'
-          const fs = require('node:fs');
-          const a = JSON.parse(fs.readFileSync('/tmp/rticore-lock-before.json','utf8'));
-          const b = JSON.parse(fs.readFileSync('package-lock.json','utf8'));
-          const header = {...b}; delete header.packages;
-          console.log('RTICORE_LOCK_HEADER '+JSON.stringify(header));
-          for (const k of new Set([...Object.keys(a.packages), ...Object.keys(b.packages)])) {
-            if (JSON.stringify(a.packages[k]) !== JSON.stringify(b.packages[k])) {
-              console.log('RTICORE_LOCK_DELTA '+JSON.stringify([k,b.packages[k]??null]));
-            }
-          }
-          console.log('RTICORE_LOCK_COUNT '+Object.keys(b.packages).length);
-          NODE
-      - name: Validate generated lockfile without executing package scripts
-        run: npm ci --ignore-scripts --no-audit --no-fund
+          node --version
+          npm --version
+          git rev-parse HEAD
+          npm ci --omit=dev --no-audit --no-fund
+      - name: Verify CSS plugins and TypeScript are installed
+        run: npm run test:runtime-compat
+      - name: Build from production dependencies only
+        run: npm run build
+      - name: Verify build output and unchanged dependency manifests
+        run: |
+          test -s .next/BUILD_ID
+          git diff --exit-code -- package.json package-lock.json
