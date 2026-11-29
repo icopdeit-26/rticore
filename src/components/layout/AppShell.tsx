@@ -2,12 +2,11 @@
 
 import React,{useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
-import dynamic from 'next/dynamic';
+import {AIWorkbench} from '@/components/ai/AIWorkbench';
 import {usePathname} from 'next/navigation';
 import {Navbar} from './Navbar';
 import {Sidebar} from './Sidebar';
 import {MobileNav} from './MobileNav';
-const AIWorkbench=dynamic(()=>import('@/components/ai/AIWorkbench').then(module=>module.AIWorkbench));
 
 interface AppShellProps { children:React.ReactNode; nativeBusiness?:boolean; }
 type Identity={email:string;role:string;assignedRole:string;rolePreview:boolean};
@@ -88,7 +87,7 @@ export const AppShell:React.FC<AppShellProps> = ({children,nativeBusiness=false}
   if(isLoginPage||isCustomerPortal||(nativeBusiness&&pathname==='/'))return <>{children}</>;
   if(nativeBusiness&&session.status!=='ready')return <main className="mx-auto max-w-md p-8"><p role="status">{session.status==='checking'?'Memverifikasi sesi…':'Layanan identitas belum tersedia.'}</p><Link href="/login" className="mt-3 block underline">Buka login RTICORE</Link></main>;
   return (
-    <div className="flex min-h-screen min-w-0 max-w-full flex-col bg-[#fafafa] text-slate-900">
+    <div className="flex min-h-screen min-w-0 max-w-full flex-col bg-[#fafafa] text-slate-900 lg:h-dvh lg:overflow-hidden print:h-auto print:overflow-visible">
       <Navbar role={role} assignedRole={session.identity?.assignedRole??null} rolePreview={session.identity?.rolePreview===true} email={session.identity?.email??null} pendingApprovalsCount={pendingApprovalsCount} onToggleMenu={onToggleMenu} desktopMenuOpen={desktopMenuOpen} mobileMenuOpen={mobileMenuOpen}/>
       {session.status!=='ready' ? <div role="status" className="no-print border-b border-teal-100/60 bg-teal-50/70 px-4 py-1.5 text-center text-[10px] font-medium tracking-wide text-teal-800">
         {session.status==='checking'?'Memverifikasi sesi pengguna…':
@@ -97,13 +96,13 @@ export const AppShell:React.FC<AppShellProps> = ({children,nativeBusiness=false}
       {session.status==='denied'&&<div className="no-print border-b border-indigo-100 bg-indigo-50 px-4 py-2 text-center text-xs">
         <Link href="/login" className="font-semibold text-indigo-800 underline">Buka halaman login RTICORE</Link>
       </div>}
-      <div className="flex min-w-0 flex-1 overflow-hidden print:block print:overflow-visible">
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden print:block print:overflow-visible">
         {role&&<Sidebar role={role} desktopOpen={desktopMenuOpen} mobileOpen={mobileMenuOpen} onClose={onCloseMenu}/>}
-        <main className="mx-auto w-full min-w-0 max-w-[1800px] flex-1 overflow-x-clip overflow-y-auto px-3 pb-28 pt-4 sm:px-6 sm:pb-6 lg:px-5 lg:pb-8 print:max-w-none print:overflow-visible print:p-0">
-          {role&&<AIWorkbench/>}
+        <main className="mx-auto w-full min-h-0 min-w-0 max-w-[1800px] flex-1 overflow-x-clip overflow-y-auto px-3 pb-28 pt-4 sm:px-6 sm:pb-6 lg:px-5 lg:pb-8 print:max-w-none print:overflow-visible print:p-0">
           {children}
         </main>
       </div>
+      {role&&<AIWorkbench contextOnly/>}
       {role&&<MobileNav role={role}/>}
     </div>
   );
