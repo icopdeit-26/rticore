@@ -91,7 +91,12 @@ test('AI action does not overlay Admin API key controls on mobile',()=>{
  assert.ok(!classes.includes('fixed')&&!classes.includes('absolute'));
  assert.ok(!classes.some(c=>/^(?:sm:|md:)?(?:fixed|absolute)$/.test(c)));
  // Global drafting launcher was intentionally removed; retain explicit navbar assistant.
- assert.doesNotMatch(shell,/AIWorkbench/);
+ assert.match(shell,/\{role&&<AIWorkbench contextOnly\/>\}/);
+ assert.doesNotMatch(shell,/<AIWorkbench\s*\/>/);
+ assert.match(component,/if\(contextOnly&&!open\)return null/);
+ assert.match(component,/\{!contextOnly&&pathname/);
+ assert.match(component,/addEventListener\('rticore-ai-context',receive\)/);
+ assert.match(component,/if\(!approved\|\|!providers.length\|\|busy\)return/);
  assert.match(shell,/<main[^>]*>\s*{children}/);
  const navbar=text('src/components/layout/Navbar.tsx');
  assert.match(navbar,/title="Buka AI Business Assistant"/);
