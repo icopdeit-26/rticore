@@ -24,7 +24,6 @@ export default function RTICoreLoginPage() {
           <img src="/logo-rti-light.png" alt="Logo RTI" width={64} height={64} className="mx-auto h-16 w-16 object-contain"/>
           <p className="mt-3 text-sm font-bold uppercase tracking-widest text-teal-800">RTICORE · RTI Enterprise OS</p>
           <h1 className="mt-3 text-3xl font-bold tracking-tight">Login RTICORE</h1>
-          <p className="mt-2 text-sm text-slate-600">Akses perusahaan dengan verifikasi dua faktor (2FA).</p>
         </header>
         <section aria-label="Login perusahaan" className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
           <div className="flex items-center gap-2 text-sm font-semibold text-teal-800"><ShieldCheck className="h-5 w-5" aria-hidden="true"/> Native Secure Login</div>
