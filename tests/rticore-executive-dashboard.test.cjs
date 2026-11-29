@@ -128,3 +128,20 @@ test('CSV response is private and does not expose cross-owner data',async()=>{
   assert.ok(body.includes(users.other));
  }finally{h.close();}
 });
+
+test('Finance workspace guide renders only for the effective Finance role',()=>{
+ const fs=require('node:fs'),path=require('node:path'),ts=require('typescript');
+ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+ const source=fs.readFileSync(path.resolve(__dirname,'../src/components/sales/FinanceWorkspaceGuide.tsx'),'utf8');
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText;
+ const mod={exports:{}};
+ const componentRequire=(id)=>id==='next/link'?function TestLink({children,...props}){return React.createElement('a',props,children);}:require(id);
+ new Function('require','module','exports',compiled)(componentRequire,mod,mod.exports);
+ const Guide=mod.exports.FinanceWorkspaceGuide;
+ const render=(role,defaultOpen)=>renderToStaticMarkup(React.createElement(Guide,{role,defaultOpen,currentStation:'Executive Dashboard'}));
+ for(const role of ['admin','sales','marketing','presales','approver','legal','project_manager','offense_lead','offense_member','defense_leader','defense_member','governance_leader','governance_member','itdev_leader','itdev_member','viewer','','unknown',undefined,null]){
+  for(const defaultOpen of [false,true])assert.equal(render(role,defaultOpen),'',String(role));
+ }
+ assert.match(render('finance',false),/Finance, Accounting &amp; Commercial Control Desk/);
+ assert.match(render('finance',true),/Executive Dashboard/);
+});
