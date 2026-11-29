@@ -292,3 +292,13 @@ test('COD-07/09 pricing evidence and operational outbox remount state on entity 
 test('FlexGuard portal governance reports bounded register truncation',async()=>{
  const f=scopedRegister('flexguard-enterprise',{portalRows:Array.from({length:201},(_,i)=>({id:'grant-'+i}))});const r=await f.get('legal_entity_id=entity-a&wallet_id=wallet-a&portal_admin=1');assert.equal(r.status,200);assert.equal(r.body.grants.length,200);assert.equal(r.body.truncated,true);assert.ok(f.queries.filter(q=>q.sql.includes('FROM rticore_native_fg_portal_')).every(q=>q.sql.includes('LIMIT 201')));
 });
+
+test('commercial binding workspace exposes canonical create/approve and current validity',async()=>{
+ const s=fs.readFileSync('src/app/erp/service-catalog/page.tsx','utf8');
+ assert.match(s,/key:'boq_bindings',label:'BoQ commercial bindings',create:'create_boq_binding',approve:'approve_boq_binding'/);
+ assert.ok(s.includes("select('snapshot_id','Approved pricing snapshot',opt(approved('pricing_snapshots')"));
+ assert.ok(s.includes('r.binding_valid===true'));
+ const f=scopedRegister('service-catalog');assert.equal((await f.get('legal_entity_id=entity-a')).status,200);
+ assert.ok(f.queries.some(q=>q.sql.includes('rticore_catalog_boq_binding_valid(tenant_id,legal_entity_id,boq_id)')));
+ const sales=scopedRegister('service-catalog',{role:'sales'});await sales.get('legal_entity_id=entity-a');assert.ok(!sales.queries.some(q=>q.sql.includes('rticore_catalog_boq_bindings')));
+});

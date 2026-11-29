@@ -255,3 +255,12 @@ test('minimum selling price rounds up to protect margin floor',()=>{
  const r=engine.calculateEnterpriseServicePricing({pricingMethod:'target_margin',directLaborCostCents:101,overheadAllocationBps:0,riskContingencyBps:0,targetMarginBps:3500,minAcceptableMarginBps:2000});
  assert.equal(r.minSellingPriceCents,127);
 });
+
+test('historical benchmark rejects invalid denominators, overflow and malformed samples; remains advisory',()=>{
+ const sample={plannedMandaysTenths:100,actualMandaysTenths:120,estimatedCostCents:10000,actualCostCents:15000,estimatedMarginBps:3000,actualMarginBps:2000};
+ assert.deepEqual(engine.computeHistoricalEffortRecommendation(100,[sample]),{sampleCount:1,avgVarianceBps:2000,avgCostVarianceBps:5000,recommendedMandaysTenths:103,requiresApproval:true,autoApplied:false});
+ assert.equal(engine.computeHistoricalEffortRecommendation(100,[]).recommendedMandaysTenths,100);
+ for(const patch of [{plannedMandaysTenths:0},{estimatedCostCents:0},{actualCostCents:-1},{actualMandaysTenths:1.5},{actualMarginBps:NaN},{retestCount:-1},{estimatedCostCents:1,actualCostCents:Number.MAX_SAFE_INTEGER}])assert.throws(()=>engine.computeHistoricalEffortRecommendation(100,[{...sample,...patch}]));
+ assert.throws(()=>engine.computeHistoricalEffortRecommendation(NaN,[]));
+ assert.equal(engine.computeHistoricalEffortRecommendation(100,Array(30).fill({...sample,actualMandaysTenths:10000})).recommendedMandaysTenths,140);
+});
