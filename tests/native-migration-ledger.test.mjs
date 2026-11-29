@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {nativeMigrationManifest} from '../scripts/native-migration-manifest.mjs';
+import {migrationIdentity,migrationBody,stagingConfig,compareLedger,applyReviewedMigration} from '../scripts/native-migration-ledger.mjs';
+const manifest=nativeMigrationManifest();
+test('all reviewed native migration files have supported transaction envelopes',()=>{
+  assert.equal(manifest.length,42);
+  for(const entry of manifest){assert.ok(migrationBody(readFileSync(entry.path,'utf8')).trim());assert.ok(migrationIdentity(entry.path).version>0);}
+});
+test('transaction escape rejected, PLpgSQL and literal semicolons retained',()=>{
+  assert.throws(()=>migrationBody("BEGIN; SELECT 1; COMMIT; SELECT 2;"));
+  assert.throws(()=>migrationBody("SELECT 1; /* comment */ ROLLBACK;"));
+  assert.throws(()=>migrationBody("BEGIN; SELECT 1; COMMIT; BEGIN; SELECT 2; COMMIT;"));
+  assert.match(migrationBody("BEGIN; DO $$ BEGIN PERFORM 1; END $$; SELECT 'COMMIT;'; COMMIT;"),/PERFORM 1/);
+});
+test('missing entries are never inferred; mismatched checksum fails',()=>{
+  assert.equal(compareLedger(manifest,[]).missing.length,42);
+  const m=manifest[0],id=migrationIdentity(m.path);
+  const row={...id,sha256:m.sha256,source_sha:'a'.repeat(40),applied_at:new Date()};
+  assert.equal(compareLedger(manifest,[row]).missing.length,41);
+  assert.equal(compareLedger(manifest,[{...row,sha256:'0'.repeat(64)}]).invalid.length,1);
+});
+test('staging endpoint identity and verified TLS mandatory',()=>{
+  const env={RTICORE_NATIVE_MIGRATION_SCOPE:'isolated_staging',RTICORE_STAGING_BRANCH_ID:'br-test',RTICORE_STAGING_EXPECTED_HOST:'stage.example.invalid',RTICORE_STAGING_EXPECTED_DATABASE:'neondb',RTICORE_STAGING_MIGRATION_DATABASE_URL:'postgresql://owner:fake@stage.example.invalid/neondb?sslmode=verify-full'};
+  assert.equal(stagingConfig(env).branch,'br-test');
+  assert.throws(()=>stagingConfig({...env,RTICORE_STAGING_EXPECTED_HOST:'prod.example.invalid'}));
+  assert.throws(()=>stagingConfig({...env,RTICORE_NATIVE_MIGRATION_SCOPE:'production'}));
+});
+test('migration failure rolls back; success records only after SQL execution',async()=>{
+  const bytes=Buffer.from('BEGIN; SELECT 1; COMMIT;'),sha256=createHash('sha256').update(bytes).digest('hex'),path=manifest[0].path;
+  for(const fail of [true,false]){
+    const calls=[],client={query:async(q)=>{calls.push(q);if(q.includes('FROM rticore_migration_control.target'))return {rows:[{db:'db',role:'owner',branch_id:'br-test',scope:'isolated_staging'}]};if(q.startsWith('SELECT stream'))return {rows:[]};if(q.trim()==='SELECT 1;'&&fail)throw Error('injected');return {rows:[]};}};
+    const promise=applyReviewedMigration(client,{target:{database:'db',branch:'br-test'},manifest:[{path,sha256}],path,expectedSha:sha256,sourceSha:'a'.repeat(40),bytes});
+    if(fail){await assert.rejects(promise);assert.equal(calls.at(-1),'ROLLBACK');assert.ok(!calls.some(q=>q.startsWith('INSERT INTO')));}
+    else{assert.equal((await promise).status,'applied');assert.ok(calls.findIndex(q=>q.startsWith('INSERT INTO'))>calls.findIndex(q=>q.trim()==='SELECT 1;'));assert.equal(calls.at(-1),'COMMIT');}
+  }
+});
