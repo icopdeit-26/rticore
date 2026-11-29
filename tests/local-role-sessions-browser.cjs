@@ -91,7 +91,11 @@ test('Local browser sessions exercise login, desktop/mobile menus and logout for
           await allMenus.waitFor({ state: 'hidden' });
           await page.getByRole('button', { name: 'Buka menu kiri RTICORE' }).click();
           const mobile = await checkSidebar(page, 'mobile', menu);
-          await mobile.getByRole('button', { name: 'Keluar akun / Logout' }).click();
+          assert.equal(await mobile.getByRole('button', { name: 'Keluar akun / Logout' }).count(), 0, 'removed sidebar footer must stay absent');
+          await mobile.getByRole('button', { name: 'Sembunyikan sidebar kiri' }).click();
+          await mobile.waitFor({ state: 'detached' });
+          await page.getByLabel('Menu akun dan logout', { exact: true }).click();
+          await page.getByRole('button', { name: 'Keluar / Logout', exact: true }).click();
           await page.waitForURL(base + '/login');
           assert.equal((await context.request.get('/api/sales/identity')).status(), 401);
           assert.deepEqual(pageErrors, []);
