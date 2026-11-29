@@ -81,10 +81,16 @@ test('Admin sees encryption readiness without seeing secrets and gets actionable
 test('AI action does not overlay Admin API key controls on mobile',()=>{
  const component=text('src/components/ai/AIWorkbench.tsx');
  const shell=text('src/components/layout/AppShell.tsx');
- const trigger=component.slice(component.indexOf("{pathname!=='/settings/ai'"),component.indexOf('</button>}'));
+ const start=component.indexOf("{!contextOnly&&pathname!=='/settings/ai'");
+ assert.ok(start>=0,'launcher must be guarded by contextOnly and settings route');
+ const end=component.indexOf('</button>}',start);
+ assert.ok(end>start,'launcher closing tag must exist');
+ const trigger=component.slice(start,end);
  assert.match(component,/pathname!=='\/settings\/ai'/);
  // Mobile action belongs to document flow, before the form. Desktop can float.
- const classes=trigger.match(/className="([^"]+)"/)[1].split(/\s+/);
+ const classMatch=trigger.match(/className="([^"]+)"/);
+ assert.ok(classMatch,'launcher must have explicit responsive classes');
+ const classes=classMatch[1].split(/\s+/);
  assert.ok(classes.includes('inline-flex'));
  assert.ok(classes.includes('min-h-11'));
  assert.ok(classes.includes('lg:fixed'));
