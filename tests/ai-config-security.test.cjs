@@ -90,6 +90,15 @@ test('AI action does not overlay Admin API key controls on mobile',()=>{
  assert.ok(classes.includes('lg:fixed'));
  assert.ok(!classes.includes('fixed')&&!classes.includes('absolute'));
  assert.ok(!classes.some(c=>/^(?:sm:|md:)?(?:fixed|absolute)$/.test(c)));
- assert.match(shell,/<main[^>]*>\s*{role&&<AIWorkbench\/>}\s*{children}/);
+ // Global drafting launcher was intentionally removed; retain explicit navbar assistant.
+ assert.doesNotMatch(shell,/AIWorkbench/);
+ assert.match(shell,/<main[^>]*>\s*{children}/);
+ const navbar=text('src/components/layout/Navbar.tsx');
+ assert.match(navbar,/title="Buka AI Business Assistant"/);
+ assert.match(navbar,/aiAssistantOpen && typeof document !== 'undefined' && createPortal/);
+ assert.match(navbar,/aria-modal="true"/);
+ assert.match(navbar,/fetch\('\/api\/ai\/generate'/);
+ assert.match(shell,/lg:h-dvh lg:overflow-hidden/);
+ assert.match(shell,/print:overflow-visible/);
  assert.match(component,/aria-label="Buka opsi AI untuk drafting dan analisis"/);
 });
