@@ -21,3 +21,49 @@ test('real PostgreSQL atomic commit and rollback under concurrent batches',async
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM atomic_probe WHERE id=5')).rows[0].n,0);
  }finally{await pool.end();}
 });
+
+test('actual PostgreSQL: authenticated entity scope, denied scope, atomic rollback and pooled context reset',async()=>{
+ assert.equal(process.env.CI,'true');
+ const url=process.env.RTICORE_ATOMIC_TEST_URL;assert.equal(url,'postgresql://rticore_ci:rticore_ci_only@127.0.0.1:5432/rticore_atomic_ci');
+ const {createHash,randomBytes}=require('node:crypto');
+ const {executeAuthorizedEntityBatch}=await import('../src/lib/postgres-entity-scope.ts');
+ const schema='scope_'+randomBytes(8).toString('hex');
+ const root=new Pool({connectionString:url,max:1});let pool;
+ try{
+  await root.query('CREATE SCHEMA '+schema);
+  pool=new Pool({connectionString:url,max:1,options:'-c search_path='+schema});
+  await pool.query(`CREATE TABLE rticore_iam_sessions(token_hash text PRIMARY KEY,email text,expires_at timestamptz,last_seen timestamptz);
+ CREATE TABLE rticore_members(email text PRIMARY KEY,active int,role text);
+ CREATE TABLE rticore_iam_credentials(email text PRIMARY KEY,enrolled_at timestamptz);
+ CREATE TABLE rticore_erp_org_units(tenant_id text,id text,active int,kind text,parent_id text);
+ CREATE TABLE rticore_erp_staff_org(tenant_id text,email text,unit_id text,status text);
+ CREATE TABLE rticore_erp_role_capability_matrix(role text,capability text,allowed int);
+ CREATE TABLE rticore_erp_capability_grants(email text,tenant_id text,unit_id text,capability text,status text);
+ CREATE TABLE scope_probe(id int PRIMARY KEY,amount int CHECK(amount>=0));`);
+  const token=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(token).digest('hex');
+  await pool.query("INSERT INTO rticore_iam_sessions VALUES($1,'qa@example.invalid',now()+interval '1 hour',now())",[hash]);
+  await pool.query(`INSERT INTO rticore_members VALUES('qa@example.invalid',1,'finance');
+ INSERT INTO rticore_iam_credentials VALUES('qa@example.invalid',now());
+ INSERT INTO rticore_erp_org_units VALUES('t','a',1,'legal_entity',NULL),('t','b',1,'legal_entity',NULL),('t','dept',1,'department','a');
+ INSERT INTO rticore_erp_staff_org VALUES('t','qa@example.invalid','dept','approved');
+ INSERT INTO rticore_erp_role_capability_matrix VALUES('finance','forecast',1);
+ INSERT INTO rticore_erp_capability_grants VALUES('qa@example.invalid','t','a','forecast','approved'),('qa@example.invalid','t','b','forecast','approved');`);
+  const scope={sessionToken:token,tenant:'t',entity:'a',capability:'forecast'};
+  const probe={sql:"SELECT current_setting('rticore.tenant_id',true) AS tenant,current_setting('rticore.legal_entity_id',true) AS entity,pg_backend_pid() AS pid",args:[]};
+  const results=await executeAuthorizedEntityBatch(pool,scope,[probe,probe]);
+  assert.equal(results[0].rows[0].tenant,'t');assert.equal(results[0].rows[0].entity,'a');assert.equal(results[0].rows[0].pid,results[1].rows[0].pid);
+  const reset=await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity");
+  assert.deepEqual(reset.rows,[{tenant:null,entity:null}]);
+  for(const override of [{entity:'b'},{tenant:'other'},{capability:'other'},{sessionToken:randomBytes(32).toString('base64url')}])await assert.rejects(executeAuthorizedEntityBatch(pool,{...scope,...override},[probe]),/ENTITY_SCOPE_DENIED/);
+  await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[{sql:'INSERT INTO scope_probe VALUES(1,10)',args:[]},{sql:'INSERT INTO scope_probe VALUES(2,-1)',args:[]}]));
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM scope_probe')).rows[0].n,0);
+  await pool.query("UPDATE rticore_iam_sessions SET last_seen=now()-interval '31 minutes'");
+  await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_DENIED/);
+  await pool.query("UPDATE rticore_iam_sessions SET last_seen=now()");
+  await pool.query("UPDATE rticore_members SET active=0");
+  await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_DENIED/);
+  await pool.query("SELECT set_config('rticore.tenant_id','contaminated',false)");
+  await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_POOL_CONTAMINATED/);
+  assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant")).rows,[{tenant:null}]);
+ }finally{await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();}
+});
