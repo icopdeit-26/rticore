@@ -46,7 +46,7 @@
     "test:flexguard": "node --test tests/flexguard-ledger.test.cjs",
     "test:menu-approval": "node --test tests/rticore-automated-navigation-approval.test.cjs tests/left-navigation-sidebar.test.cjs",
     "gate:automated": "node scripts/rticore-automated-functional-gate.mjs --ci",
-    "test:postal": "node --test tests/indonesia-postal.test.cjs tests/indonesia-postal-route.test.cjs tests/indonesia-postal-importer.test.cjs",
+    "test:postal": "node --test tests/indonesia-postal.test.cjs tests/indonesia-postal-route.test.cjs tests/indonesia-postal-importer.test.cjs && node --test tests/indonesia-postal-native.test.mjs",
     "test:role-preview": "node --test tests/rticore-role-switch.test.cjs",
     "test:modules-13-15": "node --test tests/rticore-role-switch.test.cjs tests/modules-13-15.test.cjs tests/middleware-route-gate.test.cjs tests/enterprise-navigation.test.cjs tests/rticore-legacy-consolidation.test.cjs tests/unified-approval-queue.test.cjs tests/system-release-readiness.test.cjs tests/admin-registration.test.cjs tests/rticore-access-entrypoints.test.cjs tests/rticore-login-experience.test.cjs && node --test tests/left-navigation-sidebar.test.cjs && node --experimental-strip-types --test tests/managed-options.test.cjs",
     "test:modules-browser": "node tests/run-modules-browser.cjs",
@@ -80,7 +80,9 @@
     "test:foundation-inventory": "node --test tests/foundation-inventory.test.mjs && npm run audit:foundation",
     "test:security-native": "node --experimental-strip-types --test tests/wave08-security-headers.test.mjs tests/native-session.test.mjs tests/hostinger-runtime-privileges.test.mjs",
     "verify:native-release": "node scripts/native-release-certification.mjs",
-    "test:native-release": "node --test tests/native-release-certification.test.mjs"
+    "test:native-release": "node --test tests/native-release-certification.test.mjs",
+    "postal:native:validate": "node scripts/import-postal-native.mjs",
+    "postal:native:import-staging": "node scripts/import-postal-native.mjs --apply-staging"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15",

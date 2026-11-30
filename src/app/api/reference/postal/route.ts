@@ -12,7 +12,7 @@ export async function GET(request:Request){
   const q=params.get('q')||'';
   if(!validPostalSearchQuery(q))return reply({success:false,message:'Pencarian minimal 2 angka atau 3 huruf wilayah, maksimal 50 karakter.'},422);
   try{return reply({success:true,suggestions:await searchPostalSuggestions(auth.identity.db,q)});}
-  catch{return reply({success:false,message:'Master kode pos D1 belum tersedia atau belum tervalidasi. Hubungi Administrator.'},503);}
+  catch{return reply({success:false,message:'Master kode pos nasional belum tersedia atau belum tervalidasi. Hubungi Administrator.'},503);}
  }
  const postal=params.get('postal')||'';
  if(!postalRegex.test(postal))return reply({success:false,message:'Kode pos harus terdiri dari 5 angka.'},422);
@@ -22,6 +22,6 @@ export async function GET(request:Request){
   if(areas.length===0)return reply({success:true,areas:[],message:'Kode pos tidak ditemukan dalam referensi wilayah. Periksa kembali nomor yang dimasukkan.'});
   return reply({success:true,areas});
  }catch{
-  return reply({success:false,message:'Master kode pos D1 belum tersedia atau belum tervalidasi. Hubungi Administrator.'},503);
+  return reply({success:false,message:'Master kode pos nasional belum tersedia atau belum tervalidasi. Hubungi Administrator.'},503);
  }
 }
