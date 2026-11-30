@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import { NextResponse } from 'next/server';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {reserveAIRequest} from '@/lib/ai-request-budget';
@@ -33,8 +34,7 @@ export async function POST(req:Request){
  if(!auth.ok)return auth.response;
  // Existing admin-only gate remains mandatory for outbound general chat.
  if(auth.identity.role!=='admin'||auth.identity.rolePreview)return json({success:false,message:'Konsol AI saat ini khusus Admin.'},403);
- const origin=req.headers.get('origin');
- if(!aiOriginAllowed(origin,new URL(req.url).origin,req.headers.get('sec-fetch-site'),process.env.RTICORE_RUNTIME==='hostinger'))return json({success:false,message:'Origin tidak diizinkan.'},403);
+ if(!(process.env.RTICORE_RUNTIME==='hostinger'?mutationRequestOriginAllowed(req):aiOriginAllowed(req.headers.get('origin'),new URL(req.url).origin,req.headers.get('sec-fetch-site'),false)))return json({success:false,message:'Origin tidak diizinkan.'},403);
  if(req.headers.get('x-rticore-ai-admin')!=='1')return json({success:false,message:'Permintaan AI tidak valid.'},403);
 
  let payload:{prompt?:unknown;history?:unknown;task_type?:unknown;topic_hint?:unknown}|null;
