@@ -62,3 +62,11 @@ test('desktop sidebar panel and outer width agree while retaining white and gold
  assert.equal(outer[1],inner[1],'Sidebar content must not be clipped by a narrower container');
  assert.match(side,/bg-white/);assert.match(side,/bg-amber-100\/70/);assert.match(side,/focus-visible:outline-amber-500/);
 });
+
+test('sidebar removes redundant Workspace summary and keeps accessible collapse beside search',()=>{
+ const side=read('src/components/layout/Sidebar.tsx');
+ assert.doesNotMatch(side,/Semua tim\. Satu ruang kerja\.|totalMenus|Role: \{role\}|>Workspace<|logo-rti-light\.png/);
+ assert.match(side,/Cari menu<\/label>[\s\S]*?onClick=\{onClose\}[\s\S]*?aria-label="Sembunyikan sidebar kiri"/);
+ assert.match(side,/autoFocus=\{mobile\}/);
+ assert.match(side,/navigationForRole\(role\)/);
+});
