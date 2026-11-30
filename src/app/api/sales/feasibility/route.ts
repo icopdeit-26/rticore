@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {canReadDeal} from '@/lib/sales-access';
@@ -89,7 +90,7 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  const {db,role,email}=a.identity;if(!roles.includes(role))return fail('Akses Feasibility ditolak',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return fail('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return fail('Origin ditolak',403);
  let p:Record<string,unknown>;
  try{p=await readBoundedJSON(req,18000);}catch(e){return fail(e instanceof Error?e.message:'JSON invalid',e instanceof RequestBodyError?e.status:400);}
  if(!safeID(p.opportunity_id)||!Number.isSafeInteger(p.flow_version))return fail('Opportunity dan flow_version wajib',422);

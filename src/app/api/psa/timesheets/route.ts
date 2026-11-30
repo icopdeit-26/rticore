@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {TENANT,safeID} from '@/lib/sales-workflow';
@@ -65,7 +66,7 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  const {db,email,role}=a.identity;if(!roles.includes(role)||(native()&&a.identity.rolePreview))return fail('Akses timesheet ditolak',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return fail('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return fail('Origin ditolak',403);
  let v:Record<string,unknown>;try{v=await readBoundedJSON(req,5000);}catch(e){return fail(e instanceof Error?e.message:'JSON tidak valid',e instanceof RequestBodyError?e.status:400);}
  try{
   if(v.action==='submit'){

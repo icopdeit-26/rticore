@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import { NextResponse } from 'next/server';
 import { authorizeBoQ, privateHeaders } from '@/lib/boq-auth';
 import { extractScopingDocument, MAX_SCOPING_FILE_BYTES } from '@/lib/scoping-upload';
@@ -11,8 +12,7 @@ export async function POST(req: Request) {
   if (!['admin', 'sales', 'presales'].includes(auth.identity.role)) {
     return json({ success: false, message: 'Hanya Admin, Sales, dan Pre-Sales yang dapat mengunggah dokumen.' }, 403);
   }
-  const origin = req.headers.get('origin');
-  if ((origin && origin !== new URL(req.url).origin) ||
+  if ((!mutationRequestOriginAllowed(req)) ||
       req.headers.get('x-rticore-document-upload') !== '1') {
     return json({ success: false, message: 'Asal permintaan upload tidak diizinkan.' }, 403);
   }

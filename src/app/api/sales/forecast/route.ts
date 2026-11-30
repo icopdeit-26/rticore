@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
@@ -27,7 +28,7 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  const {db,role,email}=a.identity;if(!['admin','sales'].includes(role))return fail('Forecast hanya diperbarui Sales pemilik/Admin',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return fail('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return fail('Origin ditolak',403);
  let p:Record<string,unknown>;try{p=await readBoundedJSON(req,6000);}catch(e){return fail(e instanceof Error?e.message:'JSON tidak valid',e instanceof RequestBodyError?e.status:400);}
  if(!safeID(p.opportunity_id)||!Number.isSafeInteger(p.flow_version)||!Number.isSafeInteger(p.forecast_version)||!validISODate(p.expected_close_date)||!['pipeline','best_case','commit','omit'].includes(String(p.category))||typeof p.reason!=='string'||p.reason.trim().length<12||p.reason.length>2000)return fail('Versi, estimasi closing, kategori dan alasan 12–2000 karakter wajib',422);
  try{
