@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import type {BatchClient,BatchResult} from './postgres-atomic-batch';
 
-type Scope={sessionToken:string;tenant:string;entity:string;capability:string};
+export type EntityScope={sessionToken:string;tenant:string;entity:string;capability:string};
 type Statement={sql:string;args:unknown[]};
 
 // Server-owned queries only. Never pass arbitrary request SQL, role or actor.
@@ -27,7 +27,7 @@ SELECT m.email FROM rticore_iam_sessions sess
  AND EXISTS(SELECT 1 FROM scoped WHERE unit_id=$3)
  LIMIT 1`;
 
-export async function executeAuthorizedEntityBatch(pool:{connect():Promise<BatchClient>},scope:Scope,statements:Statement[]):Promise<BatchResult[]>{
+export async function executeAuthorizedEntityBatch(pool:{connect():Promise<BatchClient>},scope:EntityScope,statements:Statement[]):Promise<BatchResult[]>{
  if(!/^[A-Za-z0-9_-]{43}$/.test(scope.sessionToken)||![scope.tenant,scope.entity,scope.capability].every(v=>typeof v==='string'&&v.length>0&&v.length<=128&&v.trim()===v))throw Error('ENTITY_SCOPE_INVALID');
  const client=await pool.connect();
  let discard:Error|undefined;
