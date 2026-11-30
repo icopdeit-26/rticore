@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nativeRequestOriginAllowed,mutationRequestOriginAllowed,requireActiveNativeSession} from '../src/lib/native-session.ts';
+import {nativeRequestOriginAllowed,mutationRequestOriginAllowed,strictMutationRequestOriginAllowed,requireActiveNativeSession} from '../src/lib/native-session.ts';
 const origin='https://rticore.example.invalid';
 const cfg={issuer:'https://sso.example.invalid/realms/rticore',clientId:'proxy',clientSecret:'test-only'};
 test('native mutation rejects missing, foreign, null and cross-site origins',()=>{
@@ -55,4 +55,15 @@ test('local compatibility rejects a foreign explicit origin',()=>{
  const req=headers=>new Request('http://127.0.0.1:3000/api/sales',{method:'POST',headers});
  assert.equal(mutationRequestOriginAllowed(req({origin:'http://127.0.0.1:3000'}),{}),true);
  assert.equal(mutationRequestOriginAllowed(req({origin:'https://evil.invalid'}),{}),false);
+});
+
+test('strict route check preserves explicit origin requirement for local and managed URLs',()=>{
+ const local='http://127.0.0.1:3000';
+ const make=(headers={})=>new Request(local+'/api/finance/cams-inbox',{method:'POST',headers});
+ assert.equal(strictMutationRequestOriginAllowed(make(),{}),false);
+ assert.equal(strictMutationRequestOriginAllowed(make({origin:local}),{}),true);
+ const env={RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:origin};
+ assert.equal(strictMutationRequestOriginAllowed(make({origin}),env),true);
+ assert.equal(strictMutationRequestOriginAllowed(make({origin:local}),env),false);
+ assert.equal(strictMutationRequestOriginAllowed(make({origin,'sec-fetch-site':'cross-site'}),env),false);
 });

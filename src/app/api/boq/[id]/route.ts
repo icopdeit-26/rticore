@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {enforceBoQApprovalPolicy} from '@/lib/system-settings';
 import { NextResponse } from 'next/server';
 import { authorizeBoQ, privateHeaders } from '@/lib/boq-auth';
@@ -14,7 +15,7 @@ export async function PATCH(req:Request,ctx:{params:Promise<{id:string}>}){
  const auth=await authorizeBoQ(req);if(!auth.ok)return auth.response;
  const i=auth.identity;
  if(!boqReadRoles.includes(i.role)||i.role==='viewer')return err('Aksi BoQ ditolak',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return err('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return err('Origin ditolak',403);
  try{
   const {id}=await ctx.params;
   if(!/^[a-f0-9-]{36}$/i.test(id))return err('ID tidak valid');

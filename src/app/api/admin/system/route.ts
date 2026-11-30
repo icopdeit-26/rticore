@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {TENANT,safeID} from '@/lib/sales-workflow';
@@ -82,7 +83,7 @@ export async function GET(req:Request){
 }
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;const {db,role,email}=a.identity;if(role!=='admin')return fail('Admin diperlukan',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return fail('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return fail('Origin ditolak',403);
  let p:Record<string,unknown>;try{p=await readBoundedJSON(req,12000);}catch(e){return fail(e instanceof Error?e.message:'JSON tidak valid',e instanceof RequestBodyError?e.status:400);}
  try{
   if(p.action==='setting'){

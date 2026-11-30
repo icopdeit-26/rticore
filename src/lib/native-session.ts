@@ -30,3 +30,8 @@ export function mutationRequestOriginAllowed(request:Request, env:Record<string,
  const origin=request.headers.get('origin');
  return !origin||origin===new URL(request.url).origin;
 }
+
+/** Preserve the explicit Origin requirement on routes that already require it. */
+export function strictMutationRequestOriginAllowed(request:Request, env:Record<string,string|undefined>=process.env):boolean {
+ return !!request.headers.get('origin') && mutationRequestOriginAllowed(request,env);
+}

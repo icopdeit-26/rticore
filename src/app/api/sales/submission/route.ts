@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {requireVaultDocument,vaultError} from '@/lib/document-vault';
 import {tenderReady,guardTender} from '@/lib/tender-readiness';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
@@ -9,7 +10,7 @@ const resp=(x:unknown,s=200)=>Response.json(x,{status:s,headers:privateHeaders})
 const err=(message:string,s=400)=>resp({success:false,message},s);
 type DealRow=FlowDeal & {id:string;company_id:string;title:string;stage:string;created_by:string;data_json:string};
 type BoqRow={id:string;opportunity_id:string|null;version:number;quotation_number:string;status:string;customer_name:string;project_name:string};
-const origin=(r:Request)=>!r.headers.get('origin')||r.headers.get('origin')===new URL(r.url).origin;
+const origin=(r:Request)=>mutationRequestOriginAllowed(r);
 const canSee=(role:string,email:string,owner:string)=>role!=='sales'||email.toLowerCase()===owner.toLowerCase();
 const allowed=['admin','sales','finance','approver','presales','legal'];
 async function deal(db:D1DB,id:string){return db.prepare('SELECT * FROM rticore_sales_opportunities WHERE tenant_id=? AND id=?').bind(TENANT,id).first<DealRow>();}
