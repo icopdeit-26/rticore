@@ -1,0 +1,22 @@
+-- ISOLATED REHEARSAL ONLY. Verify branch identity independently. Never run on production.
+BEGIN;
+DO $$ BEGIN IF current_user<>'neondb_owner' OR NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND policyname='v170_timesheet_scope') OR EXISTS(SELECT 1 FROM pg_roles WHERE rolname='rticore_handover_guard_v172') THEN RAISE EXCEPTION 'Isolated rehearsal prerequisite missing'; END IF; END $$;
+CREATE ROLE rticore_handover_guard_v172 NOLOGIN NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT rticore_handover_guard_v172 TO neondb_owner WITH SET TRUE;
+GRANT USAGE,CREATE ON SCHEMA public TO rticore_handover_guard_v172;
+GRANT SELECT (tenant_id,opportunity_id,legal_entity_id,status) ON public.rticore_erp_opportunity_scopes TO rticore_handover_guard_v172;
+GRANT SELECT (tenant_id,opportunity_id,id,release_id,customer_id,baseline_json,budget_json,contract_cents) ON public.rticore_delivery_source TO rticore_handover_guard_v172;
+GRANT SELECT (tenant_id,id,opportunity_id) ON public.rticore_delivery_projects TO rticore_handover_guard_v172;
+GRANT INSERT (id,tenant_id,project_id,code,title) ON public.rticore_delivery_tasks TO rticore_handover_guard_v172;
+GRANT INSERT (id,tenant_id,project_id,title,trigger_text,amount_cents,created_by) ON public.rticore_delivery_milestones TO rticore_handover_guard_v172;
+GRANT INSERT (id,tenant_id,project_id,customer_id,model) ON public.rticore_service_contracts TO rticore_handover_guard_v172;
+GRANT INSERT (id,tenant_id,area,entity_id,action,actor_email,snapshot_json) ON public.rticore_operations_events TO rticore_handover_guard_v172;
+GRANT USAGE ON SEQUENCE public.rticore_delivery_tasks_rowid_seq,public.rticore_delivery_milestones_rowid_seq,public.rticore_service_contracts_rowid_seq,public.rticore_operations_events_rowid_seq TO rticore_handover_guard_v172;
+CREATE POLICY v172_handover_scope_read ON public.rticore_erp_opportunity_scopes FOR SELECT TO rticore_handover_guard_v172 USING (tenant_id=nullif(current_setting('rticore.tenant_id',true),'') AND legal_entity_id=nullif(current_setting('rticore.legal_entity_id',true),'') AND status='approved');
+CREATE POLICY v172_handover_insert ON public.rticore_delivery_tasks FOR INSERT TO rticore_handover_guard_v172 WITH CHECK (rticore_delivery_tasks.tenant_id=nullif(current_setting('rticore.tenant_id',true),'') AND EXISTS(SELECT 1 FROM public.rticore_delivery_projects p JOIN public.rticore_erp_opportunity_scopes sc ON sc.tenant_id=p.tenant_id AND sc.opportunity_id=p.opportunity_id WHERE p.tenant_id=rticore_delivery_tasks.tenant_id AND p.id=rticore_delivery_tasks.project_id AND sc.status='approved' AND sc.legal_entity_id=nullif(current_setting('rticore.legal_entity_id',true),'')));
+CREATE POLICY v172_handover_insert ON public.rticore_delivery_milestones FOR INSERT TO rticore_handover_guard_v172 WITH CHECK (rticore_delivery_milestones.tenant_id=nullif(current_setting('rticore.tenant_id',true),'') AND EXISTS(SELECT 1 FROM public.rticore_delivery_projects p JOIN public.rticore_erp_opportunity_scopes sc ON sc.tenant_id=p.tenant_id AND sc.opportunity_id=p.opportunity_id WHERE p.tenant_id=rticore_delivery_milestones.tenant_id AND p.id=rticore_delivery_milestones.project_id AND sc.status='approved' AND sc.legal_entity_id=nullif(current_setting('rticore.legal_entity_id',true),'')));
+ALTER FUNCTION public.rticore_delivery_initial_fn() SET row_security TO on;
+ALTER FUNCTION public.rticore_delivery_initial_fn() OWNER TO rticore_handover_guard_v172;
+REVOKE ALL ON FUNCTION public.rticore_delivery_initial_fn() FROM PUBLIC,rticore_app;
+REVOKE CREATE ON SCHEMA public FROM rticore_handover_guard_v172;
+COMMIT;
