@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT} from '@/lib/sales-workflow';
 import {loadSalesForecastRows} from '@/lib/sales-forecast-d1';
@@ -59,7 +60,7 @@ export async function POST(req:Request){
  const auth=await authorizeBoQ(req);if(!auth.ok)return auth.response;
  const {db,role,email}=auth.identity;
  if(role!=='admin')return fail('Hanya Admin/Sales Manager yang berwenang mengubah target',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return fail('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return fail('Origin ditolak',403);
  let body:Record<string,unknown>;
  try{body=await readBoundedJSON(req,4000);}catch(e){return fail(e instanceof Error?e.message:'JSON tidak valid',e instanceof RequestBodyError?e.status:400);}
  const period=body.period,owner=typeof body.owner_email==='string'?body.owner_email.toLowerCase().trim():null;

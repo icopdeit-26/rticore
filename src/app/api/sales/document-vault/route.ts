@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {canReadDeal} from '@/lib/sales-access';
@@ -91,7 +92,7 @@ export async function POST(req:Request){
  if(isDefenseRole(role)&&(deal.stage!=='closed_won'||(q0(req).get('kind')||'')!=='supporting'))return deny('Defense Team hanya mengunggah supporting evidence SOC/DFIR (log, timeline, laporan insiden) setelah Won',403);
  if(isGovernanceRole(role)&&(deal.stage!=='closed_won'||(q0(req).get('kind')||'')!=='supporting'))return deny('Governance Team hanya mengunggah supporting engagement (evidence assessment, gap analysis, remediation plan) setelah Won',403);
  if(isOffenseRole(role)&&(deal.stage!=='closed_won'||(q0(req).get('kind')||'')!=='supporting'))return deny('Offense Team hanya mengunggah supporting engagement (evidence, laporan VAPT, retest) setelah Won',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return deny('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return deny('Origin ditolak',403);
  const q=new URL(req.url).searchParams,kind=q.get('kind')||'',name=q.get('filename')||'';
  if(!kinds.includes(kind as typeof kinds[number])||!name||name.length>180||/[\x00-\x1f\x7f/\\]/.test(name))return deny('Jenis atau nama dokumen tidak valid',422);
  if(role==='presales'&&!['rks','kak','supporting'].includes(kind))return deny('Presales hanya mengunggah dokumen scoping/tender pendukung',403);
@@ -121,7 +122,7 @@ export async function PATCH(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  const {db,role,email}=a.identity;
  if(!['admin','legal'].includes(role))return deny('Hanya Admin/Legal dapat mengelola retensi',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return deny('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return deny('Origin ditolak',403);
  let p:{opportunity_id?:string;id?:string;source?:string;action?:string;until?:string;hold?:boolean;reason?:string};
  try{const raw=await req.text();if(raw.length>2500)return deny('Payload terlalu besar',413);p=JSON.parse(raw);}catch{return deny('JSON tidak valid',400);}
  const opp=p?.opportunity_id||'',docId=p?.id||'',source=p?.source||'',reason=(p?.reason||'').trim();
