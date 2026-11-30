@@ -43,6 +43,7 @@ function route(file,role,email,db,additional={}){
  const mocks={
   'next/server':{NextResponse:{json:(data,opt={})=>Response.json(data,opt)}},
   '@/lib/boq-auth':fakeAuth(role,email,db),
+  '@/lib/native-session':compiledDomain('native-session'),
   '@/lib/boq-domain':boq,
   '@/lib/sales-access':access,
   '@/lib/sales-workflow':sales,
@@ -80,7 +81,6 @@ function route(file,role,email,db,additional={}){
  };
  const mod={exports:{}};
  new Function('require','module','exports',js)(specifier=>{
-  if(specifier==='@/lib/native-session')return compiledDomain('native-session');
   if(specifier==='@/lib/ai-workspace-identity')return compiledDomain('ai-workspace-identity');
   if(!(specifier in mocks))throw Error('Unmocked module '+specifier);
   return mocks[specifier];
