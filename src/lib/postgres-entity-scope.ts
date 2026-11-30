@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import type {BatchClient,BatchResult} from './postgres-atomic-batch';
 
-export type EntityScope={sessionToken:string;tenant:string;entity:string;capability:string};
+export type EntityScope={sessionToken:string;tenant:string;entity:string;capability:string;expectedActor?:{email:string;role:string}};
 type Statement={sql:string;args:unknown[]};
 
 // Server-owned queries only. Never pass arbitrary request SQL, role or actor.
@@ -17,7 +17,7 @@ export const entityScopeAuthorizationSQL=`WITH RECURSIVE scoped(unit_id) AS (
  JOIN rticore_erp_org_units p ON p.tenant_id=u.tenant_id AND p.id=u.parent_id AND p.active=1
  WHERE u.tenant_id=$2 AND u.active=1 AND u.parent_id IS NOT NULL
 )
-SELECT m.email FROM rticore_iam_sessions sess
+SELECT m.email,m.role FROM rticore_iam_sessions sess
  JOIN rticore_members m ON m.email=sess.email AND m.active=1
  JOIN rticore_iam_credentials c ON c.email=m.email AND c.enrolled_at IS NOT NULL
  JOIN rticore_erp_role_capability_matrix pol ON pol.role=m.role AND pol.capability=$4 AND pol.allowed=1
@@ -37,7 +37,7 @@ export async function executeAuthorizedEntityBatch(pool:{connect():Promise<Batch
   if(prior.rows.length!==1||prior.rows[0].tenant!==null||prior.rows[0].entity!==null){discard=Error('Unexpected pooled scope');throw Error('ENTITY_SCOPE_POOL_CONTAMINATED');}
   const tokenHash=createHash('sha256').update(scope.sessionToken).digest('hex');
   const auth=await client.query(entityScopeAuthorizationSQL,[tokenHash,scope.tenant,scope.entity,scope.capability]);
-  if(auth.rows.length!==1||typeof auth.rows[0].email!=='string')throw Error('ENTITY_SCOPE_DENIED');
+  if(auth.rows.length!==1||typeof auth.rows[0].email!=='string'||(scope.expectedActor&&(auth.rows[0].email!==scope.expectedActor.email||auth.rows[0].role!==scope.expectedActor.role)))throw Error('ENTITY_SCOPE_DENIED');
   await client.query("SELECT set_config('rticore.tenant_id',$1,true),set_config('rticore.legal_entity_id',$2,true)",[scope.tenant,scope.entity]);
   const results:BatchResult[]=[];
   let changes=0;

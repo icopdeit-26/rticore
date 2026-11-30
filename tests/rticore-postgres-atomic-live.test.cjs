@@ -52,6 +52,9 @@ test('actual PostgreSQL: authenticated entity scope, denied scope, atomic rollba
   const probe={sql:"SELECT current_setting('rticore.tenant_id',true) AS tenant,current_setting('rticore.legal_entity_id',true) AS entity,pg_backend_pid() AS pid",args:[]};
   const results=await executeAuthorizedEntityBatch(pool,scope,[probe,probe]);
   assert.equal(results[0].rows[0].tenant,'t');assert.equal(results[0].rows[0].entity,'a');assert.equal(results[0].rows[0].pid,results[1].rows[0].pid);
+  const expected={...scope,expectedActor:{email:'qa@example.invalid',role:'finance'}};
+  assert.equal((await executeAuthorizedEntityBatch(pool,expected,[probe]))[0].rows[0].entity,'a');
+  for(const expectedActor of [{email:'other@example.invalid',role:'finance'},{email:'qa@example.invalid',role:'admin'}])await assert.rejects(executeAuthorizedEntityBatch(pool,{...scope,expectedActor},[probe]),/ENTITY_SCOPE_DENIED/);
   const reset=await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity");
   assert.deepEqual(reset.rows,[{tenant:null,entity:null}]);
   for(const override of [{entity:'b'},{tenant:'other'},{capability:'other'},{sessionToken:randomBytes(32).toString('base64url')}])await assert.rejects(executeAuthorizedEntityBatch(pool,{...scope,...override},[probe]),/ENTITY_SCOPE_DENIED/);
@@ -66,4 +69,20 @@ test('actual PostgreSQL: authenticated entity scope, denied scope, atomic rollba
   await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_POOL_CONTAMINATED/);
   assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant")).rows,[{tenant:null}]);
  }finally{await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();}
+});
+
+test('scoped resource read pilot: fixed capability, actor binding, RLS fail-closed and strict output allowlist',async()=>{
+ const {readScopedResourceAllocations,scopedResourceRLSCheckSQL,scopedResourceReadSQL}=await import('../src/lib/scoped-resource-allocations.ts');
+ const input={sessionToken:'a'.repeat(43),tenant:'t',entity:'a',opportunity:'o',email:'qa@example.invalid'};
+ const row={id:'allocation',opportunity_id:'o',allocation_month:'2026-12',person_days:3,status:'active',daily_cost_snapshot:999,person_id:'private'};
+ const expected=[{id:'allocation',opportunity_id:'o',allocation_month:'2026-12',person_days:3,status:'active'}];
+ const results=await readScopedResourceAllocations(async(scope,statements)=>{
+  assert.deepEqual(scope,{sessionToken:input.sessionToken,tenant:'t',entity:'a',capability:'resource',expectedActor:{email:input.email,role:'admin'}});
+  assert.deepEqual(statements,[{sql:scopedResourceRLSCheckSQL,args:[]},{sql:scopedResourceReadSQL,args:['t','a','o']}]);
+  return [{rows:[{enforced:true}],rowCount:1},{rows:[row],rowCount:1}];
+ },input);
+ assert.deepEqual(results,expected);
+ await assert.rejects(readScopedResourceAllocations(async()=>[{rows:[{enforced:false}],rowCount:1},{rows:[row],rowCount:1}],input),/SCOPED_RESOURCE_RLS_REQUIRED/);
+ await assert.rejects(readScopedResourceAllocations(async()=>[{rows:[{enforced:true}],rowCount:1},{rows:[{...row,opportunity_id:'foreign'}],rowCount:1}],input),/SCOPED_RESOURCE_INVALID_RESULT/);
+ await assert.rejects(readScopedResourceAllocations(async()=>{throw Error('must not execute')},{...input,entity:"a' OR 1=1"}),/ENTITY_SCOPE_INVALID/);
 });
