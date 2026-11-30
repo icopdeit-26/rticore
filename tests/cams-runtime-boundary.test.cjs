@@ -26,4 +26,4 @@ test('inbox checks verified Finance role, assignment and both receipt scope fiel
  assert.match(fs.readFileSync('src/app/api/finance/cams-docking/route.ts','utf8'),/!camsDatabaseMode\(process.env\)/);
 });
 
-test('separate commands derive actor from session, require version and origin; never combine approve and post',()=>{const s=fs.readFileSync('src/app/api/finance/cams-inbox/route.ts','utf8');assert.match(s,/bind\(TENANT,config.entity,config.source,receiptId,email,action,expectedVersion/);assert.match(s,/req.headers.get\('origin'\)!==new URL\(req.url\).origin/);assert.doesNotMatch(s,/CAMS_JOURNAL_APPROVED_POSTED/);});
+test('separate commands derive actor from session, require version and origin; never combine approve and post',()=>{const s=fs.readFileSync('src/app/api/finance/cams-inbox/route.ts','utf8');assert.match(s,/bind\(TENANT,config.entity,config.source,receiptId,email,action,expectedVersion/);assert.match(s,/!strictMutationRequestOriginAllowed\(req\)/);assert.doesNotMatch(s,/CAMS_JOURNAL_APPROVED_POSTED/);});
