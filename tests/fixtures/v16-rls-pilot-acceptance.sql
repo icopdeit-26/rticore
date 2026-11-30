@@ -1,4 +1,4 @@
--- V16 AL-15: executable acceptance for the V14 synthetic pilot only.
+-- V16 AL-11/12: executable acceptance for the V14 synthetic pilot only.
 -- Run only on the independently verified isolated Neon pilot branch, as rticore_app.
 -- psql -v ON_ERROR_STOP=1 -f tests/fixtures/v16-rls-pilot-acceptance.sql
 -- No production business tables or credentials. Any unexpected write fails atomically.
