@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nativeRequestOriginAllowed,requireActiveNativeSession} from '../src/lib/native-session.ts';
+import {nativeRequestOriginAllowed,mutationRequestOriginAllowed,requireActiveNativeSession} from '../src/lib/native-session.ts';
 const origin='https://rticore.example.invalid';
 const cfg={issuer:'https://sso.example.invalid/realms/rticore',clientId:'proxy',clientSecret:'test-only'};
 test('native mutation rejects missing, foreign, null and cross-site origins',()=>{
@@ -40,4 +40,19 @@ test('introspection rejects malformed response bodies',async()=>{
 test('introspection rejects legacy or non-realm issuer before network access',async()=>{
  const never=async()=>assert.fail('unexpected network call');
  for(const issuer of ['https://sso.example.invalid','https://sso.example.invalid/realms/rticore/','https://example.cloudflareaccess.com/realms/rticore','https://cloudflareaccess.com/realms/rticore']) await assert.rejects(requireActiveNativeSession('synthetic',{...cfg,issuer},'one',never));
+});
+
+test('Hostinger proxy URL never overrides the trusted public origin',()=>{
+ const env={RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:origin};
+ for(const method of ['POST','PUT','PATCH','DELETE']){
+  const req=(headers={})=>new Request('http://127.0.0.1:3000/api/boq/members',{method,headers});
+  assert.equal(mutationRequestOriginAllowed(req({origin,'sec-fetch-site':'same-origin'}),env),true);
+  for(const headers of [{},{origin:'null'},{origin:'https://evil.invalid'},{origin:'http://127.0.0.1:3000'},{origin,'sec-fetch-site':'cross-site'},{origin:'https://evil.invalid','x-forwarded-host':new URL(origin).host,'x-forwarded-proto':'https'}])assert.equal(mutationRequestOriginAllowed(req(headers),env),false);
+  assert.equal(mutationRequestOriginAllowed(req({origin}),{RTICORE_RUNTIME:'hostinger'}),false);
+ }
+});
+test('local compatibility rejects a foreign explicit origin',()=>{
+ const req=headers=>new Request('http://127.0.0.1:3000/api/sales',{method:'POST',headers});
+ assert.equal(mutationRequestOriginAllowed(req({origin:'http://127.0.0.1:3000'}),{}),true);
+ assert.equal(mutationRequestOriginAllowed(req({origin:'https://evil.invalid'}),{}),false);
 });

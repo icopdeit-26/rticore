@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import { NextResponse } from 'next/server';
 import { authorizeBoQ, privateHeaders } from '@/lib/boq-auth';
 import { validateBoQ, boqTotals, can, boqReadRoles } from '@/lib/boq-domain';
@@ -13,7 +14,7 @@ function visible(row:Row,role:string){
  return {...base,line_items:lines,subtotal:totals.subtotal,vat_amount:totals.vat_amount,grand_total:totals.grand_total,
   ...(role==='admin'||role==='finance'?{cost_items:costs,hpp:totals.hpp,gross_profit:totals.gp,gross_margin_pct:totals.margin,cost_complete:totals.complete}:{})};
 }
-const sameOrigin=(req:Request)=>!req.headers.get('origin')||req.headers.get('origin')===new URL(req.url).origin;
+const sameOrigin=(req:Request)=>mutationRequestOriginAllowed(req);
 export async function GET(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  try{

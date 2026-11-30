@@ -43,6 +43,7 @@ function route(file,role,email,db,additional={}){
  const mocks={
   'next/server':{NextResponse:{json:(data,opt={})=>Response.json(data,opt)}},
   '@/lib/boq-auth':fakeAuth(role,email,db),
+  '@/lib/native-session':compiledDomain('native-session'),
   '@/lib/boq-domain':boq,
   '@/lib/sales-access':access,
   '@/lib/sales-workflow':sales,

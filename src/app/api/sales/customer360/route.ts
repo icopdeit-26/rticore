@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {TENANT,safeID} from '@/lib/sales-workflow';
@@ -38,7 +39,7 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  const auth=await authorizeBoQ(req);if(!auth.ok)return auth.response;const {db,role,email}=auth.identity;
  if(!['admin','sales'].includes(role))return fail('Customer 360 hanya dapat dikelola Sales/Admin',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return fail('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return fail('Origin ditolak',403);
  let v:Record<string,unknown>;try{v=await readBoundedJSON(req,10000);}catch(e){return fail(e instanceof Error?e.message:'JSON tidak valid',e instanceof RequestBodyError?e.status:400);}
  try{
   check(safeID(v.customer_id),'Customer wajib');const a=await db.prepare('SELECT * FROM rticore_sales_accounts WHERE tenant_id=? AND id=?').bind(TENANT,v.customer_id).first<Account>();check(a,'Customer tidak ditemukan',404);check(role==='admin'||a.created_by.toLowerCase()===email,'Hanya owner Customer dapat mengubah profil',403);

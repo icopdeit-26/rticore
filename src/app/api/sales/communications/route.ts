@@ -1,3 +1,4 @@
+import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
@@ -25,7 +26,7 @@ export async function GET(req:Request){
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  const {db,role,email}=a.identity;if(!['admin','sales'].includes(role))return fail('Impor email hanya Sales pemilik/Admin',403);
- if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return fail('Origin ditolak',403);
+ if(!mutationRequestOriginAllowed(req))return fail('Origin ditolak',403);
  let p:Record<string,unknown>;try{p=await readBoundedJSON(req,1600000);}catch(e){return fail(e instanceof Error?e.message:'JSON tidak valid',e instanceof RequestBodyError?e.status:400);}
  if(!safeID(p.opportunity_id)||(typeof p.raw_eml!=='string'&&typeof p.raw_eml_base64!=='string')||!['inbound','outbound'].includes(String(p.direction))||!Number.isSafeInteger(p.flow_version))return fail('Opportunity, arah email, versi dan file EML wajib',422);
  let message,source:Uint8Array;try{
