@@ -1,0 +1,27 @@
+-- ISOLATED REHEARSAL ONLY. Verify Neon branch identity independently. Never run on production.
+BEGIN;
+DO $$ BEGIN IF current_user<>'neondb_owner' OR NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND policyname='v170_timesheet_scope') OR EXISTS(SELECT 1 FROM pg_roles WHERE rolname='rticore_capacity_guard_v171') THEN RAISE EXCEPTION 'Isolated rehearsal prerequisite missing'; END IF; END $$;
+CREATE ROLE rticore_capacity_guard_v171 NOLOGIN NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+GRANT rticore_capacity_guard_v171 TO neondb_owner WITH SET TRUE;
+GRANT USAGE,CREATE ON SCHEMA public TO rticore_capacity_guard_v171;
+GRANT SELECT (tenant_id,opportunity_id,legal_entity_id,status) ON public.rticore_erp_opportunity_scopes TO rticore_capacity_guard_v171;
+GRANT SELECT (tenant_id,project_id,legal_entity_id,status) ON public.rticore_erp_project_scopes TO rticore_capacity_guard_v171;
+GRANT SELECT (tenant_id,id,opportunity_id) ON public.rticore_delivery_projects TO rticore_capacity_guard_v171;
+GRANT SELECT (tenant_id,id,active,capacity_pd_month) ON public.rticore_resource_people TO rticore_capacity_guard_v171;
+GRANT SELECT (tenant_id,id,opportunity_id,person_id,allocation_month,status,person_days) ON public.rticore_resource_allocations TO rticore_capacity_guard_v171;
+GRANT SELECT (tenant_id,id,allocation_id,person_id,work_date,status,minutes) ON public.rticore_project_timesheets TO rticore_capacity_guard_v171;
+CREATE POLICY v171_capacity_read ON public.rticore_erp_opportunity_scopes FOR SELECT TO rticore_capacity_guard_v171 USING (tenant_id=nullif(current_setting('rticore.tenant_id',true),''));
+CREATE POLICY v171_capacity_read ON public.rticore_erp_project_scopes FOR SELECT TO rticore_capacity_guard_v171 USING (tenant_id=nullif(current_setting('rticore.tenant_id',true),''));
+CREATE POLICY v171_capacity_read ON public.rticore_resource_allocations FOR SELECT TO rticore_capacity_guard_v171 USING (tenant_id=nullif(current_setting('rticore.tenant_id',true),''));
+CREATE POLICY v171_capacity_read ON public.rticore_project_timesheets FOR SELECT TO rticore_capacity_guard_v171 USING (tenant_id=nullif(current_setting('rticore.tenant_id',true),''));
+ALTER FUNCTION public.v169_allocation_capacity_guard() SET row_security TO on;
+ALTER FUNCTION public.v169_allocation_capacity_guard() OWNER TO rticore_capacity_guard_v171;
+REVOKE ALL ON FUNCTION public.v169_allocation_capacity_guard() FROM PUBLIC,rticore_app;
+ALTER FUNCTION public.v169_resource_master_capacity_guard() SET row_security TO on;
+ALTER FUNCTION public.v169_resource_master_capacity_guard() OWNER TO rticore_capacity_guard_v171;
+REVOKE ALL ON FUNCTION public.v169_resource_master_capacity_guard() FROM PUBLIC,rticore_app;
+ALTER FUNCTION public.v170_timesheet_global_guard() SET row_security TO on;
+ALTER FUNCTION public.v170_timesheet_global_guard() OWNER TO rticore_capacity_guard_v171;
+REVOKE ALL ON FUNCTION public.v170_timesheet_global_guard() FROM PUBLIC,rticore_app;
+REVOKE CREATE ON SCHEMA public FROM rticore_capacity_guard_v171;
+COMMIT;
