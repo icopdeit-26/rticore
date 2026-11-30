@@ -1,0 +1,1 @@
+Isolated rehearsal only. Four nested policies added; eight existing P2P policies observed. 106/214 FORCE RLS and no-context runtime SELECT passed. Positive writes, connector service identity, document scope, actor assignments and authenticated API integration remain outstanding. Do not promote these policies to production.
