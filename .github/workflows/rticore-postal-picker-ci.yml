@@ -7,6 +7,8 @@ on:
       - src/lib/indonesia-postal.ts
       - src/app/api/reference/postal/route.ts
       - tests/indonesia-postal*.test.cjs
+      - tests/indonesia-postal*.test.mjs
+      - scripts/import-postal-native.mjs
       - .github/workflows/rticore-postal-picker-ci.yml
   workflow_dispatch:
 permissions:
@@ -24,5 +26,7 @@ jobs:
       - run: npm ci
       - name: Existing postcode and search regressions
         run: npm run test:postal
+      - name: Verify pinned national dataset (read-only, no database credentials)
+        run: npm run postal:native:validate
       - name: TypeScript strict check
         run: npm run typecheck
