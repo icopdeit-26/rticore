@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - run: node --test tests/hostinger-schema-inventory.test.mjs tests/native-post-merge-ci-contract.test.mjs tests/native-migration-ledger.test.mjs
+      - run: node --test tests/hostinger-schema-inventory.test.mjs tests/native-post-merge-ci-contract.test.mjs tests/native-migration-ledger.test.mjs tests/native-recovery-data-parity.test.mjs
       - run: node scripts/native-migration-manifest.mjs
 
   native-ledger-postgres:
