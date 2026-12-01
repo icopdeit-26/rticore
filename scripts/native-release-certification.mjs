@@ -50,6 +50,7 @@ export function verifyNativeReceipt({receiptPath,publicKey,sha,camsSha,phase='be
    const file=realpathSync(resolve(dir,ref.path)),rel=relative(dir,file);
    fail(rel&&!rel.startsWith('..')&&!isAbsolute(rel)&&statSync(file).isFile(),'EVIDENCE_OUTSIDE_BUNDLE');
    const bytes=readFileSync(file);
+   fail(bytes.length>0,'EMPTY_EVIDENCE_FILE');
    fail(hash(bytes)===ref.sha256,'EVIDENCE_HASH_MISMATCH');
    verified.push({ref,bytes});
   }
