@@ -20,6 +20,9 @@ export const entityScopeAuthorizationSQL=`WITH RECURSIVE scoped(unit_id) AS (
 SELECT m.email,m.role FROM rticore_iam_sessions sess
  JOIN rticore_members m ON m.email=sess.email AND m.active=1
  JOIN rticore_iam_credentials c ON c.email=m.email AND c.enrolled_at IS NOT NULL
+ AND c.password_hash IS NOT NULL AND length(c.password_hash)>0
+ AND c.totp_cipher IS NOT NULL AND length(c.totp_cipher)>0
+ AND c.invite_hash IS NULL AND c.invite_expires IS NULL
  JOIN rticore_erp_role_capability_matrix pol ON pol.role=m.role AND pol.capability=$4 AND pol.allowed=1
  JOIN rticore_erp_capability_grants g ON lower(g.email)=lower(m.email) AND g.tenant_id=$2 AND g.unit_id=$3 AND g.capability=$4 AND g.status='approved'
  JOIN rticore_erp_org_units u ON u.tenant_id=$2 AND u.id=$3 AND u.kind='legal_entity' AND u.active=1
