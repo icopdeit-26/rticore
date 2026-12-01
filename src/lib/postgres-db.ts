@@ -2,6 +2,7 @@ import path from 'node:path';
 import {validateHostingerConfig} from './hostinger-config';
 import {executeAtomicBatch} from './postgres-atomic-batch';
 import {executeAuthorizedEntityBatch, type EntityScope} from './postgres-entity-scope';
+import {executePersonalReport,type ReportScope,type ReportCommand} from './postgres-report-scope';
 import fs from 'node:fs';
 import type { D1DB, D1Prepared } from './boq-auth';
 
@@ -51,6 +52,7 @@ export function translateSQLiteToPostgres(sql: string): string {
 }
 
 type QueryExecutor = {
+  personalReport?: (scope:ReportScope,command:ReportCommand)=>Promise<{rows:Record<string,unknown>[];rowCount?:number|null}>;
   entityBatch?: (scope:EntityScope, statements:{sql:string;args:unknown[]}[])=>Promise<{rows:Record<string,unknown>[];rowCount?:number|null}[]>;
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
   exec(sql: string): Promise<unknown>;
@@ -93,6 +95,7 @@ async function createExecutor(): Promise<QueryExecutor> {
       exec: (sql) => pool.query(sql),
       batch: (statements) => executeAtomicBatch(pool,statements),
       entityBatch: (scope,statements) => executeAuthorizedEntityBatch(pool,scope,statements),
+      personalReport: (scope,command) => executePersonalReport(pool,scope,command),
     };
     // Hosted schema changes are operator-controlled, not request-time DDL.
     if(hostinger){
@@ -253,4 +256,12 @@ export async function executeNativeEntityBatch(scope:EntityScope,statements:{sql
   const exec=await getExecutor();
   if(!exec.entityBatch)throw Error('NATIVE_ENTITY_SCOPE_UNAVAILABLE');
   return (await exec.entityBatch(scope,statements)).map(res=>({rows:res.rows.map(normalizeRow),rowCount:res.rowCount??0}));
+}
+
+export async function executeNativePersonalReport(scope:ReportScope,command:ReportCommand){
+ if(process.env.RTICORE_RUNTIME!=='hostinger'||process.env.RTICORE_AUTH_MODE!=='business')throw Error('NATIVE_REPORT_SCOPE_UNAVAILABLE');
+ const exec=await getExecutor();
+ if(!exec.personalReport)throw Error('NATIVE_REPORT_SCOPE_UNAVAILABLE');
+ const result=await exec.personalReport(scope,command);
+ return {results:result.rows.map(normalizeRow),success:true};
 }
