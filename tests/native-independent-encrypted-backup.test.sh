@@ -35,6 +35,37 @@ bash -n "$script"
 bash "$script"
 [[ "$(find "$tmp/out" -name COMPLETE | wc -l)" -eq 1 ]]
 [[ "$(find "$tmp/out" -name database.dump.age | wc -l)" -eq 1 ]]
+completed="$(find "$tmp/out" -name COMPLETE -type f)"
+archive_dir="$(dirname "$completed")"
+(
+ cd "$archive_dir"
+ sha256sum -c SHA256SUMS
+ grep -q '  metadata.txt
+if RTICORE_BACKUP_EXPECTED_HOST=wrong.test bash "$script"; then exit 1; fi
+if MOCK_MAJOR=17 bash "$script"; then exit 1; fi
+if MOCK_DUMP_FAIL=1 bash "$script"; then exit 1; fi
+if MOCK_AGE_FAIL=1 bash "$script"; then exit 1; fi
+[[ "$(find "$tmp/out" -name COMPLETE | wc -l)" -eq 1 ]]
+[[ "$(find "$tmp/out" -name '*.partial' | wc -l)" -eq 2 ]]
+printf 'Mock operator backup success and fail-closed paths verified\n'
+ SHA256SUMS
+ grep -q '^completed_at_utc=' metadata.txt
+ grep -q '^pg_dump_version=pg_dump (PostgreSQL) 18.0
+if RTICORE_BACKUP_EXPECTED_HOST=wrong.test bash "$script"; then exit 1; fi
+if MOCK_MAJOR=17 bash "$script"; then exit 1; fi
+if MOCK_DUMP_FAIL=1 bash "$script"; then exit 1; fi
+if MOCK_AGE_FAIL=1 bash "$script"; then exit 1; fi
+[[ "$(find "$tmp/out" -name COMPLETE | wc -l)" -eq 1 ]]
+[[ "$(find "$tmp/out" -name '*.partial' | wc -l)" -eq 2 ]]
+printf 'Mock operator backup success and fail-closed paths verified\n'
+ metadata.txt
+ cp metadata.txt metadata.original
+ printf '%s\n' 'tampered' >> metadata.txt
+ if sha256sum -c SHA256SUMS >/dev/null 2>&1; then echo 'Tampered metadata accepted' >&2; exit 1; fi
+ mv metadata.original metadata.txt
+ sha256sum -c SHA256SUMS
+ [[ ! -e COMPLETE.partial ]]
+)
 if RTICORE_BACKUP_EXPECTED_HOST=wrong.test bash "$script"; then exit 1; fi
 if MOCK_MAJOR=17 bash "$script"; then exit 1; fi
 if MOCK_DUMP_FAIL=1 bash "$script"; then exit 1; fi
