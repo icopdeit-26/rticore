@@ -33,3 +33,28 @@ jobs:
         run: |
           export PATH="/usr/lib/postgresql/16/bin:$PATH"
           bash tests/native-independent-encrypted-backup.integration.sh
+
+  real-backup-restore-pg18:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build disposable PostgreSQL 18 synthetic test image
+        run: |
+          docker build --tag rticore-backup-pg18-ci - <<'DOCKERFILE'
+          FROM postgres:18-bookworm
+          RUN apt-get update && apt-get install -y --no-install-recommends age openssl && rm -rf /var/lib/apt/lists/*
+          USER postgres
+          DOCKERFILE
+      - name: Actual PostgreSQL 18 encrypted backup and restore without network
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --user postgres --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
+            --workdir /workspace --entrypoint bash rticore-backup-pg18-ci -euc '
+              postgres --version | grep -E "^postgres \\(PostgreSQL\\) 18\\."
+              pg_dump --version | grep -E "^pg_dump \\(PostgreSQL\\) 18\\."
+              bash tests/native-independent-encrypted-backup.integration.sh
+            '
