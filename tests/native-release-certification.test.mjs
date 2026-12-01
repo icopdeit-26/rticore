@@ -163,7 +163,8 @@ test('typed recovery evidence rejects generic traces, same target, stale backup 
  for(const [field,value] of Object.entries({release_sha:'c'.repeat(40),operator:reviewer,status:'FAIL'}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_RELEASE_OR_REVIEW_MISMATCH/);
  for(const [field,value] of Object.entries({restore_target_id:record.source_id,storage_id:record.source_id,independent_storage_verified:false,isolated_restore_verified:false,encryption_verified:false,archive_checksum_verified:false,archive_sha256:'bad'}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_INDEPENDENCE_REQUIRED/);
  for(const [field,value] of Object.entries({backup_started_at:'2026-12-01T11:00:00Z',verified_at:'2026-12-02T10:00:00Z',restore_completed_at:'invalid'}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_TIMELINE_INVALID/);
- for(const [field,value] of Object.entries({rpo_seconds:901,rto_seconds:599,approved_rto_seconds:0,rpo_seconds:-1}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_OBJECTIVES_NOT_MET/);
+ for(const [field,value] of [['rpo_seconds',901],['rto_seconds',599],['approved_rto_seconds',0],['rpo_seconds',-1]])assert.throws(()=>run({...record,[field]:value}),/RECOVERY_OBJECTIVES_NOT_MET/);
+ assert.throws(()=>run({...record,backup_started_at:'2026-11-30T09:00:00Z',backup_completed_at:'2026-11-30T09:05:00Z'}),/RECOVERY_TIMELINE_INVALID/);
  for(const [field,value] of Object.entries({restored_table_count:187,table_digest_matches:187,catalog_parity:false,sequence_parity:false,rollback_verified:false}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_PARITY_OR_ROLLBACK_REQUIRED/);
  assert.throws(()=>run(record,traces.slice(1)),/RECOVERY_DISTINCT_TRACES_REQUIRED/);
  assert.throws(()=>run({...record,artifacts:record.artifacts.map(x=>({...record.artifacts[0],kind:x.kind}))}),/RECOVERY_DISTINCT_TRACES_REQUIRED/);
