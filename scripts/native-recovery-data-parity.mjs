@@ -34,7 +34,7 @@ async function compareRecoveryCatalog(source,target){
  requireCondition(a.rows.length===1&&b.rows.length===1,'INVALID_CATALOG_RESULT');
  const results=Object.keys(catalogQueries).map(category=>{
   const x=a.rows[0][category],y=b.rows[0][category];
-  requireCondition(x&&y&&/^\\d+$/.test(x.n)&&/^\\d+$/.test(y.n)&&/^[a-f0-9]{64}$/.test(x.digest)&&/^[a-f0-9]{64}$/.test(y.digest),'INVALID_CATALOG_DIGEST');
+  requireCondition(x&&y&&typeof x.n==='string'&&typeof y.n==='string'&&/^[0-9]+$/.test(x.n)&&/^[0-9]+$/.test(y.n)&&typeof x.digest==='string'&&typeof y.digest==='string'&&/^[a-f0-9]{64}$/.test(x.digest)&&/^[a-f0-9]{64}$/.test(y.digest),'INVALID_CATALOG_DIGEST');
   return {category,sourceCount:x.n,targetCount:y.n,matched:x.n===y.n&&x.digest===y.digest};
  });
  return {complete:results.every(x=>x.matched),categories:results};
