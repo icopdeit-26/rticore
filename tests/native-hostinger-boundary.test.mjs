@@ -10,3 +10,21 @@ test('public login is isolated and protected API does not redirect unauthorized 
  const nginx=read('deployment/hostinger/nginx-rticore.conf.example');assert.match(nginx,/location = \/login/);const api=nginx.split('location ^~ /api/ {')[1].split('location / {')[0];assert.match(api,/auth_request \/oauth2\/auth/);assert.doesNotMatch(api,/error_page 401/);assert.match(api,/proxy_set_header X-RTICore-OIDC-Token \$oidc_token/);
  const page=read('src/app/login/page.tsx'),logout=read('src/components/auth/LogoutButton.tsx');assert.doesNotMatch(page+logout,/Cloudflare Access|cdn-cgi\/access/);assert.match(page,/oauth2\/start/);assert.match(logout,/oauth2\/sign_out/);
 });
+
+test('native entity authorization requires complete enrolled credentials before scoped statements',async()=>{
+ const {executeAuthorizedEntityBatch,entityScopeAuthorizationSQL}=await import('../src/lib/postgres-entity-scope.ts');
+ for(const condition of ['c.enrolled_at IS NOT NULL','c.password_hash IS NOT NULL','length(c.password_hash)>0','c.totp_cipher IS NOT NULL','length(c.totp_cipher)>0','c.invite_hash IS NULL','c.invite_expires IS NULL'])assert.ok(entityScopeAuthorizationSQL.includes(condition),condition);
+ const scope={sessionToken:'a'.repeat(43),tenant:'defendit360',entity:'entity-a',capability:'fixture.read',expectedActor:{email:'fixture@example.invalid',role:'finance'}};
+ const statements=[{sql:'SELECT 42 AS fixture',args:[]}];
+ for(const eligible of [false,true]){
+  const calls=[];let released=false;
+  const pool={connect:async()=>({query:async(sql,args)=>{calls.push(sql);
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null}]};
+   if(sql===entityScopeAuthorizationSQL){assert.equal(args.length,4);return {rows:eligible?[scope.expectedActor]:[]};}
+   return {rows:[],rowCount:0};
+  },release:()=>{released=true;}})};
+  if(eligible){await executeAuthorizedEntityBatch(pool,scope,statements);assert.ok(calls.includes(statements[0].sql));assert.equal(calls.at(-1),'COMMIT');}
+  else{await assert.rejects(executeAuthorizedEntityBatch(pool,scope,statements),/ENTITY_SCOPE_DENIED/);assert.ok(!calls.includes(statements[0].sql));assert.ok(!calls.some(x=>x.includes("set_config(")));assert.equal(calls.at(-1),'ROLLBACK');}
+  assert.equal(released,true);
+ }
+});
