@@ -16,3 +16,20 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - run: bash tests/native-independent-encrypted-backup.test.sh
+
+  real-backup-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install isolated PostgreSQL and encryption tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-16 postgresql-client-16 age openssl
+      - name: Actual encrypted synthetic fixture restore
+        run: |
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          bash tests/native-independent-encrypted-backup.integration.sh
