@@ -12,7 +12,35 @@ export function recoveryDigestSQL(name){
  return `SELECT count(*)::text AS n,encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h COLLATE "C"),''),'UTF8')),'hex') AS digest
  FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') AS h FROM ${table} t) s`;
 }
-export async function verifyRecovery(source,target,{allowAdditionalTables=false}={}){
+// Exact public-catalog comparison only; not a full cluster/restore certification.
+const catalogQueries={
+  "columns": "SELECT c.relname AS tbl,a.attname AS col,a.attnum AS ordinal,format_type(a.atttypid,a.atttypmod) AS typ,a.attnotnull AS required,a.attidentity AS identity,a.attgenerated AS generated,pg_get_expr(d.adbin,d.adrelid) AS def FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped",
+  "constraints": "SELECT c.relname AS tbl,k.conname AS name,pg_get_constraintdef(k.oid,true) AS def,k.convalidated AS valid FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid WHERE c.relnamespace='public'::regnamespace",
+  "indexes": "SELECT tablename AS tbl,indexname AS name,indexdef AS def FROM pg_indexes WHERE schemaname='public'",
+  "routines": "SELECT p.proname AS name,pg_get_function_identity_arguments(p.oid) AS args,pg_get_functiondef(p.oid) AS def FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind IN ('f','p','w')",
+  "triggers": "SELECT c.relname AS tbl,t.tgname AS name,pg_get_triggerdef(t.oid,true) AS def,t.tgenabled AS enabled FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE c.relnamespace='public'::regnamespace AND NOT t.tgisinternal",
+  "sequences": "SELECT schemaname,sequencename,data_type,start_value,min_value,max_value,increment_by,cycle,cache_size,last_value FROM pg_sequences WHERE schemaname='public'",
+  "views": "SELECT schemaname,viewname,viewowner,definition FROM pg_views WHERE schemaname='public'",
+  "policies": "SELECT schemaname,tablename,policyname,permissive,roles,cmd,qual,with_check FROM pg_policies WHERE schemaname='public'",
+  "owners": "SELECT relname,relkind,pg_get_userbyid(relowner) AS owner,relrowsecurity,relforcerowsecurity FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v','m','S','f')",
+  "grants": "SELECT c.relname,c.relkind,CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee,pg_get_userbyid(a.grantor) AS grantor,a.privilege_type,a.is_grantable FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault(CASE WHEN c.relkind='S' THEN 's'::\"char\" ELSE 'r'::\"char\" END,c.relowner))) a WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','S','f')",
+  "routine_grants": "SELECT p.proname,pg_get_function_identity_arguments(p.oid) AS args,pg_get_userbyid(p.proowner) AS owner,CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS grantee,pg_get_userbyid(a.grantor) AS grantor,a.privilege_type,a.is_grantable FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.pronamespace='public'::regnamespace"
+};
+export function recoveryCatalogSQL(){
+ return 'SELECT '+Object.entries(catalogQueries).map(([key,q])=>`(SELECT jsonb_build_object('n',count(*)::text,'digest',encode(sha256(convert_to(coalesce(string_agg(to_jsonb(x)::text,chr(10) ORDER BY to_jsonb(x)::text COLLATE "C"),''),'UTF8')),'hex')) FROM (${q}) x) AS ${key}`).join(',');
+}
+async function compareRecoveryCatalog(source,target){
+ const [a,b]=await Promise.all([source,target].map(client=>client.query(recoveryCatalogSQL())));
+ requireCondition(a.rows.length===1&&b.rows.length===1,'INVALID_CATALOG_RESULT');
+ const results=Object.keys(catalogQueries).map(category=>{
+  const x=a.rows[0][category],y=b.rows[0][category];
+  requireCondition(x&&y&&typeof x.n==='string'&&typeof y.n==='string'&&/^[0-9]+$/.test(x.n)&&/^[0-9]+$/.test(y.n)&&typeof x.digest==='string'&&typeof y.digest==='string'&&/^[a-f0-9]{64}$/.test(x.digest)&&/^[a-f0-9]{64}$/.test(y.digest),'INVALID_CATALOG_DIGEST');
+  return {category,sourceCount:x.n,targetCount:y.n,matched:x.n===y.n&&x.digest===y.digest};
+ });
+ return {complete:results.every(x=>x.matched),categories:results};
+}
+export async function verifyRecovery(source,target,{allowAdditionalTables=false,compareCatalog=false}={}){
+ requireCondition(!(allowAdditionalTables&&compareCatalog),'CATALOG_REQUIRES_EXACT_MODE');
  const clients=[source,target];
  try{
   for(const c of clients){
@@ -42,8 +70,9 @@ export async function verifyRecovery(source,target,{allowAdditionalTables=false}
    if(x.rows[0].n===y.rows[0].n&&x.rows[0].digest===y.rows[0].digest)matched++;
    else mismatch.push({table:r.name,reason:'row_count_or_digest_mismatch'});
   }
+  const catalog=compareCatalog?await compareRecoveryCatalog(source,target):null;
   for(const c of clients)await c.query('COMMIT');
-  return {complete:mismatch.length===0&&(allowAdditionalTables||extra.length===0),sourceTables:a.rows.length,targetTables:b.rows.length,matched,sourceRecords:records.toString(),nonemptyTables:nonempty,additionalTables:extra,mismatch};
+  return {complete:mismatch.length===0&&(allowAdditionalTables||extra.length===0)&&(!catalog||catalog.complete),...(catalog?{catalog}:{}),sourceTables:a.rows.length,targetTables:b.rows.length,matched,sourceRecords:records.toString(),nonemptyTables:nonempty,additionalTables:extra,mismatch};
  }catch(e){await Promise.allSettled(clients.map(c=>c.query('ROLLBACK')));throw e;}
 }
 function endpoint(prefix){
@@ -59,7 +88,7 @@ async function main(){
  const clients=[a,b].map(u=>new pg.Client({connectionString:u.toString(),ssl:{rejectUnauthorized:true},connectionTimeoutMillis:10000}));
  try{
   await Promise.all(clients.map(c=>c.connect()));
-  const result=await verifyRecovery(...clients,{allowAdditionalTables:process.env.RTICORE_RECOVERY_ALLOW_ADDITIONAL_TABLES==='1'});
+  const result=await verifyRecovery(...clients,{allowAdditionalTables:process.env.RTICORE_RECOVERY_ALLOW_ADDITIONAL_TABLES==='1',compareCatalog:process.env.RTICORE_RECOVERY_COMPARE_CATALOG==='1'});
   console.log(JSON.stringify(result,null,2));if(!result.complete)process.exitCode=2;
  }finally{await Promise.allSettled(clients.map(c=>c.end()));}
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {verifyRecovery,recoveryDigestSQL} from '../scripts/native-recovery-data-parity.mjs';
+import {verifyRecovery,recoveryDigestSQL,recoveryCatalogSQL} from '../scripts/native-recovery-data-parity.mjs';
 const row={name:'example',columns:[['id','text']]};
 const digest='a'.repeat(64);
 function mock(rows=[row],d=digest,n='2'){
@@ -43,4 +43,23 @@ test('session canonicalization failure aborts and rolls back both endpoints',asy
  await assert.rejects(verifyRecovery(a,b),/setting failed/);
  assert.equal(a.commands.at(-1),'ROLLBACK');assert.equal(b.commands.at(-1),'ROLLBACK');
  assert.ok(!a.commands.some(q=>q.includes('jsonb_agg')));
+});
+
+const catalogCategories=['columns','constraints','indexes','routines','triggers','sequences','views','policies','owners','grants','routine_grants'];
+function catalogMock({different=false,invalid=false}={}){
+ const client=mock();const query=client.query.bind(client);
+ client.query=async q=>{if(q.includes("AS routine_grants")){client.commands.push(q);return {rows:[Object.fromEntries(catalogCategories.map(k=>[k,{n:'1',digest:invalid?'invalid':different&&k==='constraints'?'b'.repeat(64):digest}]))]};}return query(q);};return client;
+}
+test('exact catalog mode compares all categories in the read-only transaction',async()=>{
+ const a=catalogMock(),b=catalogMock();const result=await verifyRecovery(a,b,{compareCatalog:true});
+ assert.equal(result.complete,true);assert.equal(result.catalog.categories.length,11);assert.ok(result.catalog.categories.every(c=>c.matched));assert.ok(!JSON.stringify(result).includes(digest));
+ assert.ok(a.commands.findIndex(q=>q.includes('AS routine_grants'))<a.commands.indexOf('COMMIT'));
+ assert.ok(recoveryCatalogSQL().includes('pg_get_constraintdef'));
+});
+test('catalog mismatch fails verification without exposing digests',async()=>{
+ const result=await verifyRecovery(catalogMock(),catalogMock({different:true}),{compareCatalog:true});assert.equal(result.complete,false);assert.deepEqual(result.catalog.categories.filter(c=>!c.matched).map(c=>c.category),['constraints']);
+});
+test('malformed catalog evidence rolls back and additive mode is rejected',async()=>{
+ const a=catalogMock(),b=catalogMock({invalid:true});await assert.rejects(verifyRecovery(a,b,{compareCatalog:true}),/INVALID_CATALOG_DIGEST/);assert.equal(a.commands.at(-1),'ROLLBACK');assert.equal(b.commands.at(-1),'ROLLBACK');
+ await assert.rejects(verifyRecovery(mock(),mock(),{compareCatalog:true,allowAdditionalTables:true}),/CATALOG_REQUIRES_EXACT_MODE/);
 });
