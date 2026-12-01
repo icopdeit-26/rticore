@@ -74,15 +74,21 @@ test('native scheduler rejects privileged connection before mutation and rolls b
  const errors=(compiled.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error);
  assert.equal(errors.length,0,errors.map(d=>ts.flattenDiagnosticMessageText(d.messageText,' ')).join('\n'));
  const code='(async()=>{\n'+compiled.outputText+'\n})()';
- async function run({privileged=false,expired=false,failedFinish=false,idle=false}={}){
-  const queries=[],logs=[];let claim=0,closed=false,privilegeChecked=false;
+ async function run({privileged=false,expired=false,failedFinish=false,idle=false,contaminated=false,unauthorized=false}={}){
+  const queries=[],logs=[],transactions=[];let claim=0,closed=false,privilegeChecked=false,tx=null,scoped=false,authorized=false;
   const process={env:{RTICORE_FG_MAINTENANCE_ENABLED:'1',RTICORE_FG_MAINTENANCE_DATABASE_URL:'postgresql://test:fixture@example.invalid/rticore?sslmode=verify-full',RTICORE_FG_MAINTENANCE_EXPECTED_DATABASE:'rticore',RTICORE_FG_MAINTENANCE_TENANT:'tenant-a',RTICORE_FG_MAINTENANCE_ENTITY:'entity-a',RTICORE_FG_MAINTENANCE_ACTOR:'worker@example.invalid',RTICORE_NATIVE_JOB_QUEUE_ENABLED:'1'}};
   class Client{
    async connect(){}
    async end(){closed=true;}
    async query(sql,args){queries.push({sql,args});
+    if(sql==='BEGIN'){assert.equal(tx,null);tx=[];scoped=false;authorized=false;return {rows:[]};}
+    if(sql==='COMMIT'||sql==='ROLLBACK'){assert.ok(tx);transactions.push({queries:tx,outcome:sql});tx=null;scoped=false;authorized=false;return {rows:[]};}
+    if(tx)tx.push(sql);
+    if(sql.includes("nullif(current_setting(")){assert.ok(tx);return {rows:[{tenant:contaminated?'other':null,entity:null,owner:null}]};}
+    if(sql.includes("set_config(")){assert.ok(tx);assert.deepEqual(Array.from(args),['tenant-a','entity-a']);assert.match(sql,/set_config\('rticore.tenant_id',\$1,true\)/);assert.match(sql,/set_config\('rticore.legal_entity_id',\$2,true\)/);scoped=true;return {rows:[]};}
+    if(/rticore_native_jobs|rticore_native_job_claim|rticore_native_job_finish|rticore_fg_retry_due|rticore_fg_expiry_due/.test(sql)){assert.ok(tx&&scoped&&authorized,'business statement requires scoped authorized transaction');}
     if(sql.includes('current_database()'))return {rows:[{db:'rticore',rolsuper:false,rolcreatedb:false,rolcreaterole:false,rolbypassrls:false}]};
-    if(sql.includes('rticore_fg_maintenance_actor'))return {rows:[{allowed:true}]};
+    if(sql.includes('rticore_fg_maintenance_actor')){assert.ok(tx&&scoped);authorized=!unauthorized;return {rows:[{allowed:authorized}]};}
     if(sql.includes('AS bucket'))return {rows:[{bucket:'123456'}]};
     if(sql.includes('rticore_native_job_claim'))return {rows:idle||claim++?[]:[{job_id:'job-a',job_kind:'flexguard_expiry'}]};
     if(sql.includes('FOR UPDATE'))return {rows:[{id:'job-a'}]};
@@ -92,13 +98,14 @@ test('native scheduler rejects privileged connection before mutation and rolls b
    }
   }
   let error;try{await vm.runInNewContext(code,{exports:{},URL,process,console:{log:x=>logs.push(JSON.parse(x))},require:n=>{if(n==='pg')return {Client};if(n==='node:crypto')return {randomUUID:()=> '12345678-1234-1234-1234-123456789abc'};if(n==='./hostinger-runtime-privileges.mjs')return {assertRuntimeLeastPrivilege:async()=>{privilegeChecked=true;if(privileged)throw Error('Runtime database privilege certification failed');}};throw Error('Unexpected worker import: '+n);}});}catch(e){error=e;}
-  return {queries,logs,closed,privilegeChecked,error,exitCode:process.exitCode};
+  return {queries,logs,transactions,closed,privilegeChecked,error,exitCode:process.exitCode};
  }
  const denied=await run({privileged:true});assert.match(String(denied.error),/privilege certification failed/);assert.equal(denied.privilegeChecked,true);assert.equal(denied.closed,true);assert.ok(!denied.queries.some(x=>x.sql.includes('INSERT')));
- const empty=await run({idle:true});assert.equal(empty.error,undefined);assert.equal(empty.exitCode,undefined);assert.equal(empty.closed,true);assert.equal(empty.logs[0].idle,true);assert.equal(empty.logs[0].claimed,0);assert.equal(empty.logs[0].counts.succeeded,0);assert.ok(!empty.queries.some(x=>x.sql==='BEGIN'||x.sql==='COMMIT'));
+ for(const opts of [{contaminated:true},{unauthorized:true}]){const blocked=await run(opts);assert.match(String(blocked.error),/Maintenance scope contaminated|Maintenance authorization denied/);assert.equal(blocked.closed,true);assert.equal(blocked.transactions[0].outcome,'ROLLBACK');assert.ok(!blocked.queries.some(x=>x.sql.includes('INSERT INTO')));}
+ const empty=await run({idle:true});assert.equal(empty.error,undefined);assert.equal(empty.exitCode,undefined);assert.equal(empty.closed,true);assert.equal(empty.logs[0].idle,true);assert.equal(empty.logs[0].claimed,0);assert.equal(empty.logs[0].counts.succeeded,0);assert.equal(empty.transactions.length,2);assert.ok(empty.transactions.every(x=>x.outcome==='COMMIT'));assert.ok(!empty.queries.some(x=>x.sql.includes('FOR UPDATE')));
  const valid=await run();assert.equal(valid.error,undefined);assert.equal(valid.exitCode,undefined);assert.equal(valid.logs[0].outcomes[0],'succeeded');assert.equal(valid.logs[0].event,'native_operations_cycle');assert.equal(valid.logs[0].claimed,1);assert.equal(valid.logs[0].counts.succeeded,1);assert.equal(valid.logs[0].idle,false);assert.equal(valid.logs[0].automatic_posting,false);assert.ok(valid.queries.some(x=>x.sql==='COMMIT'));
  for(const failedFinish of [false,true]){
-  const result=await run({expired:true,failedFinish});assert.equal(result.error,undefined);assert.equal(result.exitCode,1);assert.equal(result.closed,true);assert.ok(result.queries.some(x=>x.sql==='ROLLBACK'));assert.ok(!result.queries.some(x=>x.sql==='COMMIT'));assert.equal(result.logs[0].outcomes[0],failedFinish?'lease_lost':'retry_or_dead_letter');assert.equal(result.logs[0].counts[failedFinish?'lease_lost':'retry_or_dead_letter'],1);assert.equal(result.logs[0].counts.succeeded,0);
+  const result=await run({expired:true,failedFinish});assert.equal(result.error,undefined);assert.equal(result.exitCode,1);assert.equal(result.closed,true);assert.ok(result.queries.some(x=>x.sql==='ROLLBACK'));assert.equal(result.transactions.find(x=>x.queries.some(q=>q.includes('FOR UPDATE'))).outcome,'ROLLBACK');assert.equal(result.transactions.find(x=>x.queries.some(q=>q.includes('rticore_native_job_finish')&&q.includes('false)'))).outcome,'COMMIT');assert.equal(result.logs[0].outcomes[0],failedFinish?'lease_lost':'retry_or_dead_letter');assert.equal(result.logs[0].counts[failedFinish?'lease_lost':'retry_or_dead_letter'],1);assert.equal(result.logs[0].counts.succeeded,0);
   assert.match(result.queries.find(x=>x.sql.includes('rticore_native_job_finish')&&x.sql.includes('true)')).sql,/lease_until>clock_timestamp\(\)/);
  }
 });
