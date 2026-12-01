@@ -3,6 +3,8 @@ import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {atomicSales} from '@/lib/sales-transactions';
+import {readSessionCookie} from '@/lib/business-iam-crypto';
+import type {ReportCommand} from '@/lib/postgres-report-scope';
 import {loadSalesForecastRows} from '@/lib/sales-forecast-d1';
 import {buildSalesForecast} from '@/lib/sales-forecast';
 import {txt,integer,periodOK,jakartaDate,csvText,financialSum,operationEvent} from '@/lib/operations';
@@ -18,6 +20,12 @@ const reportColumns:Record<string,string[]>={
  profitability:['customer','recognized_revenue_idr','actual_cost_idr','provisional_gross_profit_idr','provisional_margin_pct','cost_entries','cost_coverage'],
  deal_intelligence:['id','title','stage','age_days','risk_level','gaps','next_action'],
 };
+async function nativeReport(req:Request,email:string,assignedRole:string,command:ReportCommand){
+ const sessionToken=readSessionCookie(req.headers.get('cookie'));
+ if(!sessionToken)throw Error('REPORT_SCOPE_DENIED');
+ const {executeNativePersonalReport}=await import('@/lib/postgres-db');
+ return executeNativePersonalReport({sessionToken,tenant:TENANT,email,assignedRole},command);
+}
 const canView=(role:string,view:string)=>view==='marketing'?['admin','marketing','sales','finance','approver'].includes(role):['profitability','gross_margin'].includes(view)?['admin','finance'].includes(role):['admin','sales','finance','approver'].includes(role);
 export async function GET(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;const {db,role,email}=a.identity;
@@ -59,7 +67,7 @@ export async function GET(req:Request){
     });summary={methodology:'Rule-based deal intelligence pada data D1 terkini, seluruh deal terbuka dalam cakupan akses. AI opsional memakai ringkasan anonim setelah konfirmasi; AI tidak menetapkan persetujuan atau mengubah forecast.'};
    }
   }
-  const definitions=await db.prepare('SELECT * FROM rticore_report_definitions WHERE tenant_id=? AND owner_email=? ORDER BY updated_at DESC LIMIT 100').bind(TENANT,email).all();
+  const definitions=process.env.RTICORE_RUNTIME==='hostinger'?await nativeReport(req,email,a.identity.assignedRole,{kind:'list'}):await db.prepare('SELECT * FROM rticore_report_definitions WHERE tenant_id=? AND owner_email=? ORDER BY updated_at DESC LIMIT 100').bind(TENANT,email).all();
   if(url.searchParams.get('format')==='csv')return new Response(csvText(columns,rows.map(r=>columns.map(c=>r[c]))),{headers:{...privateHeaders,'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="RTICORE_'+view+'_'+period+'.csv"'}});
   const projected=rows.map(r=>Object.fromEntries(columns.map(c=>[c,r[c]])));
   return reply({success:true,role,identityEmail:email,view,period,columns,available_columns:reportColumns[view],rows:projected,summary,definitions:definitions.results,generated_at:new Date().toISOString()});
@@ -74,6 +82,10 @@ export async function POST(req:Request){
    const view=String(p.view);if(!reportColumns[view]||!canView(role,view))return fail('Akses jenis laporan ditolak',403);
    if(txt(p.title,240).length<3||!periodOK(p.period)||!Array.isArray(p.columns)||!p.columns.length||p.columns.length>15||p.columns.some(x=>typeof x!=='string'||!reportColumns[view].includes(x))||!Number.isSafeInteger(p.version)||Number(p.version)<0)return fail('Judul, periode, kolom dan versi laporan wajib valid');
    const id=safeID(p.id)?p.id as string:crypto.randomUUID(),version=Number(p.version),definition=JSON.stringify({view,period:p.period,columns:p.columns});
+   if(process.env.RTICORE_RUNTIME==='hostinger'){
+    await nativeReport(req,email,a.identity.assignedRole,{kind:'save',id,title:txt(p.title,240),definition,version,auditSnapshot:JSON.stringify({view,columns:p.columns,version:version+1})});
+    return reply({success:true,id,version:version+1},201);
+   }
    const guard=version?'EXISTS(SELECT 1 FROM rticore_report_definitions WHERE tenant_id=? AND id=? AND owner_email=? AND version=?)':'NOT EXISTS(SELECT 1 FROM rticore_report_definitions WHERE id=?)';
    // Separate create and update: never let an ID collision become an overwrite.
    // The mutation repeats the owner, tenant and version predicate and the
