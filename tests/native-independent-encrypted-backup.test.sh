@@ -9,7 +9,7 @@ chmod 600 "$tmp/pass"
 cat > "$tmp/bin/psql" <<'MOCK'
 #!/usr/bin/env bash
 [[ "$PGSSLMODE" == verify-full ]] || exit 9
-printf '180000\n'
+printf '180000|%s|%s|%s\n' "${MOCK_DATABASE:-$PGDATABASE}" "${MOCK_ROLE:-$PGUSER}" "${MOCK_TLS:-t}"
 MOCK
 cat > "$tmp/bin/pg_dump" <<'MOCK'
 #!/usr/bin/env bash
@@ -42,6 +42,11 @@ archive_dir="$(dirname "$completed")"
  sha256sum -c SHA256SUMS
  grep -q '  metadata.txt$' SHA256SUMS
  grep -q '^completed_at_utc=' metadata.txt
+ grep -Fxq 'source_host=source.test' metadata.txt
+ grep -Fxq 'source_port=5432' metadata.txt
+ grep -Fxq 'source_database=rticore_test' metadata.txt
+ grep -Fxq 'source_role=test_user' metadata.txt
+ grep -Fxq 'source_tls=verified' metadata.txt
  grep -Fxq 'pg_dump_version=pg_dump (PostgreSQL) 18.0' metadata.txt
  cp metadata.txt metadata.original
  printf '%s\n' 'tampered' >> metadata.txt
@@ -52,6 +57,9 @@ archive_dir="$(dirname "$completed")"
 )
 if RTICORE_BACKUP_EXPECTED_HOST=wrong.test bash "$script"; then exit 1; fi
 if MOCK_MAJOR=17 bash "$script"; then exit 1; fi
+if MOCK_DATABASE=wrong_database bash "$script"; then exit 1; fi
+if MOCK_ROLE=wrong_role bash "$script"; then exit 1; fi
+if MOCK_TLS=f bash "$script"; then exit 1; fi
 if MOCK_DUMP_FAIL=1 bash "$script"; then exit 1; fi
 if MOCK_AGE_FAIL=1 bash "$script"; then exit 1; fi
 [[ "$(find "$tmp/out" -name COMPLETE | wc -l)" -eq 1 ]]
