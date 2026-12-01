@@ -75,7 +75,14 @@ export async function POST(req:Request){
    if(txt(p.title,240).length<3||!periodOK(p.period)||!Array.isArray(p.columns)||!p.columns.length||p.columns.length>15||p.columns.some(x=>typeof x!=='string'||!reportColumns[view].includes(x))||!Number.isSafeInteger(p.version)||Number(p.version)<0)return fail('Judul, periode, kolom dan versi laporan wajib valid');
    const id=safeID(p.id)?p.id as string:crypto.randomUUID(),version=Number(p.version),definition=JSON.stringify({view,period:p.period,columns:p.columns});
    const guard=version?'EXISTS(SELECT 1 FROM rticore_report_definitions WHERE tenant_id=? AND id=? AND owner_email=? AND version=?)':'NOT EXISTS(SELECT 1 FROM rticore_report_definitions WHERE id=?)';
-   await atomicSales(db,guard,version?[TENANT,id,email,version]:[id],[db.prepare('INSERT INTO rticore_report_definitions(id,tenant_id,title,owner_email,definition_json,version) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,definition_json=excluded.definition_json,version=excluded.version,updated_at=CURRENT_TIMESTAMP').bind(id,TENANT,txt(p.title,240),email,definition,version+1),operationEvent(db,'report',id,'SAVE',email,{view,columns:p.columns,version:version+1})]);return reply({success:true,id,version:version+1},201);
+   // Separate create and update: never let an ID collision become an overwrite.
+   // The mutation repeats the owner, tenant and version predicate and the
+   // following guard requires one changed row before writing the audit event.
+   const write=version
+    ?db.prepare('UPDATE rticore_report_definitions SET title=?,definition_json=?,version=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND owner_email=? AND version=?').bind(txt(p.title,240),definition,version+1,id,TENANT,email,version)
+    :db.prepare('INSERT INTO rticore_report_definitions(id,tenant_id,title,owner_email,definition_json,version) VALUES(?,?,?,?,?,?)').bind(id,TENANT,txt(p.title,240),email,definition,1);
+   const resultGuard=crypto.randomUUID();
+   await atomicSales(db,guard,version?[TENANT,id,email,version]:[id],[write,db.prepare('INSERT INTO rticore_sales_tx_guards(id,ok) SELECT ?,CASE WHEN changes()=1 THEN 1 ELSE 0 END').bind(resultGuard),db.prepare('DELETE FROM rticore_sales_tx_guards WHERE id=?').bind(resultGuard),operationEvent(db,'report',id,'SAVE',email,{view,columns:p.columns,version:version+1})]);return reply({success:true,id,version:version+1},201);
   }
   if(!['admin','finance'].includes(role))return fail('Biaya aktual hanya Finance/Admin',403);
   if(p.action==='cost'){
