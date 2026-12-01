@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRuntimeLeastPrivilege,assertCronDatabaseIdentity} from '../scripts/hostinger-runtime-privileges.mjs';
-const clean={privileged_role:false,schema_create:false,schema_owner:false,object_owner:false,truncate_grant:false,function_owner:false,broad_builtin_role:false,excessive_table_grant:false};
-test('least privilege accepts complete all-false inventory only',async()=>{assert.equal(await assertRuntimeLeastPrivilege({query:async sql=>{assert.match(sql,/pg_has_role/);assert.match(sql,/has_table_privilege/);assert.match(sql,/^SELECT/);return {rows:[clean]};}}),true);});
+const clean={privileged_role:false,schema_create:false,schema_owner:false,object_owner:false,truncate_grant:false,function_owner:false,broad_builtin_role:false,excessive_table_grant:false,excessive_function_grant:false,excessive_sequence_grant:false,reference_grant:false,excessive_column_grant:false};
+test('least privilege accepts complete all-false inventory only',async()=>{assert.equal(await assertRuntimeLeastPrivilege({query:async sql=>{assert.match(sql,/pg_has_role/);assert.match(sql,/has_table_privilege/);assert.match(sql,/has_function_privilege/);assert.match(sql,/has_sequence_privilege/);assert.match(sql,/has_any_column_privilege/);assert.match(sql,/^SELECT/);return {rows:[clean]};}}),true);});
 for(const key of Object.keys(clean))test('reject '+key,async()=>{await assert.rejects(assertRuntimeLeastPrivilege({query:async()=>({rows:[{...clean,[key]:true}]})}),/privilege certification failed/);});
 test('missing or unknown inventory fails closed',async()=>{for(const rows of [[],[{}],[{...clean,object_owner:null}],[clean,clean]])await assert.rejects(assertRuntimeLeastPrivilege({query:async()=>({rows})}));});
 
