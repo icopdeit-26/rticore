@@ -25,7 +25,10 @@ trap 'if [[ ! -f "$out/COMPLETE" ]]; then printf "%s\n" "Backup incomplete; quar
 pg_dump --no-password --format=custom --lock-wait-timeout=15s | age -R "$RTICORE_BACKUP_AGE_RECIPIENTS" -o "$out/database.dump.age.partial"
 [[ -s "$out/database.dump.age.partial" ]] || fail 'Empty encrypted output'
 mv "$out/database.dump.age.partial" "$out/database.dump.age"
-( cd "$out"; sha256sum database.dump.age > SHA256SUMS; sha256sum -c SHA256SUMS >/dev/null )
-printf 'timestamp_utc=%s\nserver_version_num=%s\nstatus=encrypted_dump_created_not_restore_certified\n' "$stamp" "$server" > "$out/metadata.txt"
-printf '%s\n' 'Encrypted archive created; isolated restore and key verification still required.' > "$out/COMPLETE"
+# Bind recovery metadata to the archive checksum set; do not publish COMPLETE until verified.
+finished="$(date -u +%Y%m%dT%H%M%SZ)"
+printf 'timestamp_utc=%s\ncompleted_at_utc=%s\nserver_version_num=%s\npg_dump_version=%s\nstatus=encrypted_dump_created_not_restore_certified\n' "$stamp" "$finished" "$server" "$version" > "$out/metadata.txt"
+( cd "$out"; sha256sum database.dump.age metadata.txt > SHA256SUMS; sha256sum -c SHA256SUMS >/dev/null )
+printf '%s\n' 'Encrypted archive created; isolated restore and key verification still required.' > "$out/COMPLETE.partial"
+mv "$out/COMPLETE.partial" "$out/COMPLETE"
 printf '%s\n' "Encrypted backup created: $out"
