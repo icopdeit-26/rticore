@@ -1,5 +1,9 @@
 const {Harness,users,tenant,expect,roleOf}=require('./sales-flow-harness.cjs');
-const today=()=>new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+// Date-only fixtures use Jakarta's business calendar, independent of runner TZ.
+const jakartaDay=(offset=0,now=Date.now())=>new Date(now+7*3600000+offset*86400000).toISOString().slice(0,10);
+const today=()=>jakartaDay();
+const monthEnd=(now=Date.now())=>{const d=new Date(now+7*3600000);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).toISOString().slice(0,10);};
+const nextMonth=(now=Date.now())=>{const d=new Date(now+7*3600000);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)).toISOString().slice(0,7);};
 // OR IGNORE also skips project_manager members on fixtures capped before migration 0047.
 function fixture(maxVersion=Infinity){const h=new Harness(true,true,maxVersion).seed();for(const [k,email] of Object.entries(users))h.sql.prepare('INSERT OR IGNORE INTO rticore_members(email,role,active) VALUES(?,?,1)').run(email,roleOf(k));return h;}
 async function upload(h,kind='supporting',role='finance',opp='opp-qa'){
@@ -36,5 +40,5 @@ const contract=h=>h.sql.prepare('SELECT * FROM rticore_service_contracts').get()
 const operation=(h,role,action,p={})=>h.call('sales/service-operations','POST',role,{opportunity_id:'opp-qa',project_version:project(h)?.version,contract_version:contract(h)?.version,action,...p});
 async function milestone(h,amount=1000000){const doc=await expect(upload(h),201);const m=await expect(operation(h,'presales','milestone',{title:'Final delivery acceptance',trigger_text:'Signed customer BAST',amount_idr:amount,due_date:today()}),201);await expect(operation(h,'finance','accept_milestone',{id:m.body.id,document_id:doc.body.id}),201);return {id:m.body.id,document:doc.body.id};}
 async function invoice(h,amount=1000000){const m=await milestone(h,amount);const i=await expect(operation(h,'finance','invoice',{milestone_id:m.id,document_id:m.document,number:'INV-'+crypto.randomUUID(),issue_date:today(),due_date:today(),amount_idr:amount,vat_idr:110000}),201);await expect(operation(h,'approver','review_invoice',{id:i.body.id,approve:true,notes:'Independent accepted BAST and invoice reconciliation'}),201);return {id:i.body.id,document:m.document};}
-async function configure(h,extra={}){return expect(operation(h,'sales','configure_contract',{model:'MRC',start_date:today(),end_date:'2026-12-31',notice_days:90,recurring_monthly_idr:100000,renewal_value_idr:1200000,probability_pct:80,churn_risk:'low',churn_reason:'Customer satisfaction and confirmed service consumption',...extra}),201);}
-module.exports={fixture,won,upload,operation,project,contract,milestone,invoice,configure,today,expect,tenant,users};
+async function configure(h,extra={}){return expect(operation(h,'sales','configure_contract',{model:'MRC',start_date:today(),end_date:jakartaDay(30),notice_days:90,recurring_monthly_idr:100000,renewal_value_idr:1200000,probability_pct:80,churn_risk:'low',churn_reason:'Customer satisfaction and confirmed service consumption',...extra}),201);}
+module.exports={fixture,won,upload,operation,project,contract,milestone,invoice,configure,today,jakartaDay,monthEnd,nextMonth,expect,tenant,users};
