@@ -31,3 +31,16 @@ test('invalid or empty inventory fails closed and rolls back',async()=>{
 test('quoted identifiers cannot become SQL syntax',()=>{
  assert.ok(recoveryDigestSQL('x"; DROP TABLE y;--').includes('public."x""; DROP TABLE y;--"'));
 });
+
+test('both endpoints use canonical session settings before reading inventory',async()=>{
+ const a=mock(),b=mock(); await verifyRecovery(a,b);
+ const required=["SET LOCAL search_path = pg_catalog","SET LOCAL TimeZone = 'UTC'","SET LOCAL DateStyle = 'ISO, YMD'","SET LOCAL IntervalStyle = 'iso_8601'","SET LOCAL extra_float_digits = 3","SET LOCAL bytea_output = 'hex'","SET LOCAL lc_monetary = 'C'"];
+ for(const c of [a,b]){const i=c.commands.findIndex(q=>q.includes('jsonb_agg'));for(const setting of required){assert.ok(c.commands.indexOf(setting)>0&&c.commands.indexOf(setting)<i,setting);}}
+ assert.ok(recoveryDigestSQL('example').includes('ORDER BY h COLLATE "C"'));
+});
+test('session canonicalization failure aborts and rolls back both endpoints',async()=>{
+ const a=mock(),b=mock(); const query=b.query.bind(b); b.query=async q=>{if(q.includes('TimeZone'))throw Error('setting failed');return query(q);};
+ await assert.rejects(verifyRecovery(a,b),/setting failed/);
+ assert.equal(a.commands.at(-1),'ROLLBACK');assert.equal(b.commands.at(-1),'ROLLBACK');
+ assert.ok(!a.commands.some(q=>q.includes('jsonb_agg')));
+});
