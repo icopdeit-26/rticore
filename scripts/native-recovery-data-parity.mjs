@@ -9,7 +9,7 @@ const inventorySQL=`SELECT c.relname AS name,
  GROUP BY c.relname ORDER BY c.relname COLLATE "C"`;
 export function recoveryDigestSQL(name){
  const table='public.'+quoteIdent(name);
- return `SELECT count(*)::text AS n,encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h),''),'UTF8')),'hex') AS digest
+ return `SELECT count(*)::text AS n,encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h COLLATE "C"),''),'UTF8')),'hex') AS digest
  FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') AS h FROM ${table} t) s`;
 }
 export async function verifyRecovery(source,target,{allowAdditionalTables=false}={}){
@@ -18,6 +18,14 @@ export async function verifyRecovery(source,target,{allowAdditionalTables=false}
   for(const c of clients){
    await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
    await c.query('SET LOCAL row_security=off');
+   // Canonicalize session-dependent PostgreSQL JSON representations before hashing.
+   await c.query("SET LOCAL search_path = pg_catalog");
+   await c.query("SET LOCAL TimeZone = 'UTC'");
+   await c.query("SET LOCAL DateStyle = 'ISO, YMD'");
+   await c.query("SET LOCAL IntervalStyle = 'iso_8601'");
+   await c.query("SET LOCAL extra_float_digits = 3");
+   await c.query("SET LOCAL bytea_output = 'hex'");
+   await c.query("SET LOCAL lc_monetary = 'C'");
    await c.query("SET LOCAL statement_timeout='120s'");
   }
   const [a,b]=await Promise.all(clients.map(c=>c.query(inventorySQL)));
