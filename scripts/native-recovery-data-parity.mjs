@@ -37,6 +37,26 @@ async function compareRecoveryCatalog(source,target){
   requireCondition(x&&y&&typeof x.n==='string'&&typeof y.n==='string'&&/^[0-9]+$/.test(x.n)&&/^[0-9]+$/.test(y.n)&&typeof x.digest==='string'&&typeof y.digest==='string'&&/^[a-f0-9]{64}$/.test(x.digest)&&/^[a-f0-9]{64}$/.test(y.digest),'INVALID_CATALOG_DIGEST');
   return {category,sourceCount:x.n,targetCount:y.n,matched:x.n===y.n&&x.digest===y.digest};
  });
+ // pg_sequences does not expose is_called. Read the sequence relations
+ // directly; a restored sequence must generate the same next value.
+ const states=await Promise.all([source,target].map(async client=>{
+  const inventory=await client.query("SELECT sequencename AS name FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename COLLATE \"C\"");
+  const values=new Map();
+  for(const {name} of inventory.rows){
+   requireCondition(typeof name==='string'&&name.length>0&&!values.has(name),'INVALID_SEQUENCE_INVENTORY');
+   const state=await client.query('SELECT last_value::text AS last_value,is_called FROM public.'+quoteIdent(name));
+   const row=state.rows[0];
+   requireCondition(state.rows.length===1&&typeof row.last_value==='string'&&/^-?\d+$/.test(row.last_value)&&typeof row.is_called==='boolean','INVALID_SEQUENCE_STATE');
+   values.set(name,row);
+  }
+  return values;
+ }));
+ const [sourceStates,targetStates]=states;
+ const sequenceStateMatched=sourceStates.size===targetStates.size&&[...sourceStates].every(([name,x])=>{
+  const y=targetStates.get(name);return y&&x.last_value===y.last_value&&x.is_called===y.is_called;
+ });
+ const sequences=results.find(x=>x.category==='sequences');
+ sequences.matched=sequences.matched&&sequenceStateMatched&&BigInt(sequences.sourceCount)===BigInt(sourceStates.size)&&BigInt(sequences.targetCount)===BigInt(targetStates.size);
  return {complete:results.every(x=>x.matched),categories:results};
 }
 export async function verifyRecovery(source,target,{allowAdditionalTables=false,compareCatalog=false}={}){
