@@ -33,6 +33,27 @@ export function assertIndividualEvidence({test,definition,roster,signoffs,verifi
  fail(new Set(traceDigests).size===traceDigests.length&&traceDigests.every(d=>!usedTraces.has(d)),'UAT_CASE_TRACE_REUSED_'+id);
  for(const d of traceDigests)usedTraces.add(d);
 }
+// Validate the signed evidence contract, not the existence of a real remote backup.
+export function assertRecoveryEvidence({verified,sha,reviewer,issued}){
+ const matches=[];
+ for(const item of verified){
+  let record;try{record=JSON.parse(item.bytes.toString('utf8'));}catch{continue;}
+  if(record?.schema==='rticore-independent-recovery-v1')matches.push({record,item});
+ }
+ fail(matches.length===1,'RECOVERY_TYPED_RECORD_REQUIRED');
+ const {record:r,item}=matches[0];
+ fail(r.release_sha===sha&&r.status==='PASS'&&r.reviewer===reviewer&&nonempty(reviewer)&&nonempty(r.operator)&&r.operator!==reviewer,'RECOVERY_RELEASE_OR_REVIEW_MISMATCH');
+ const identities=[r.source_id,r.storage_id,r.restore_target_id];
+ fail(identities.every(nonempty)&&new Set(identities).size===3&&r.independent_storage_verified===true&&r.isolated_restore_verified===true&&r.encryption_verified===true&&r.archive_checksum_verified===true&&hex(r.archive_sha256),'RECOVERY_INDEPENDENCE_REQUIRED');
+ const stamps=[r.backup_started_at,r.backup_completed_at,r.restore_started_at,r.restore_completed_at,r.verified_at].map(Date.parse);
+ fail(stamps.every(Number.isFinite)&&stamps.every((v,i)=>i===0||v>=stamps[i-1])&&stamps[4]<=issued&&issued-stamps[1]<=86400000,'RECOVERY_TIMELINE_INVALID');
+ const measures=[r.rpo_seconds,r.rto_seconds,r.approved_rpo_seconds,r.approved_rto_seconds];
+ fail(measures.every(v=>Number.isSafeInteger(v)&&v>=0)&&r.approved_rpo_seconds>0&&r.approved_rto_seconds>0&&r.rpo_seconds<=r.approved_rpo_seconds&&r.rto_seconds<=r.approved_rto_seconds&&r.rto_seconds>=Math.ceil((stamps[3]-stamps[2])/1000),'RECOVERY_OBJECTIVES_NOT_MET');
+ fail(Number.isSafeInteger(r.source_table_count)&&r.source_table_count>0&&r.restored_table_count===r.source_table_count&&r.table_digest_matches===r.source_table_count&&r.catalog_parity===true&&r.sequence_parity===true&&r.rollback_verified===true,'RECOVERY_PARITY_OR_ROLLBACK_REQUIRED');
+ const roles=['backup_manifest','restore_log','parity_report','rollback_log'];
+ fail(Array.isArray(r.artifacts)&&r.artifacts.length===roles.length&&new Set(r.artifacts.map(x=>x?.kind)).size===roles.length&&new Set(r.artifacts.map(x=>x?.sha256)).size===roles.length&&roles.every(kind=>r.artifacts.some(ref=>ref?.kind===kind&&verified.some(v=>v.ref.path!==item.ref.path&&v.ref.sha256!==item.ref.sha256&&v.ref.path===ref.path&&v.ref.sha256===ref.sha256&&v.bytes.length>0))),'RECOVERY_DISTINCT_TRACES_REQUIRED');
+ return true;
+}
 export function verifyNativeReceipt({receiptPath,publicKey,sha,camsSha,phase='before',root=process.cwd(),now=Date.now()}){
  fail(receiptPath&&publicKey,'NATIVE_SIGNED_RECEIPT_REQUIRED');
  fail(sha40(sha)&&sha40(camsSha)&&['before','after'].includes(phase),'INVALID_RELEASE_TARGET');
@@ -62,7 +83,9 @@ export function verifyNativeReceipt({receiptPath,publicKey,sha,camsSha,phase='be
   const gate=p.gates.find(g=>g.id===id);
   fail(gate,'MISSING_GATE_'+id);
   if(id==='deployment'&&phase==='before')continue;
-  fail(gate.status==='PASS'&&gate.release_sha===sha&&nonempty(gate.reviewer),'GATE_NOT_PASS_'+id);proof(gate.evidence);
+  fail(gate.status==='PASS'&&gate.release_sha===sha&&nonempty(gate.reviewer),'GATE_NOT_PASS_'+id);
+  const verified=proof(gate.evidence);
+  if(id==='backup_restore_rollback')assertRecoveryEvidence({verified,sha,reviewer:gate.reviewer,issued});
  }
  const manifest=nativeMigrationManifest(root);
  fail(unique(p.migrations,'path',manifest.length)&&manifest.every(m=>p.migrations.some(x=>x.path===m.path&&x.sha256===m.sha256&&x.applied===true&&Number.isFinite(Date.parse(x.applied_at))&&Date.parse(x.applied_at)<=issued)),'APPLIED_MIGRATION_LEDGER_MISMATCH');

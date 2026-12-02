@@ -2,7 +2,7 @@ import {buildNativeReviewRegister} from '../scripts/native-uat-review-register.m
 import {financeGroups} from '../scripts/wave09-uat-evidence.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';import assert from 'node:assert/strict';import {checkNativeCompletion,REQUIRED_NATIVE_COMMANDS,assertNativeMfaEnrollment,expectedReviewDefinitions} from '../scripts/hostinger-native-completion.mjs';
-import {verifyNativeReceipt,NATIVE_GATES,assertIndividualEvidence} from '../scripts/native-release-certification.mjs';
+import {verifyNativeReceipt,NATIVE_GATES,assertIndividualEvidence,assertRecoveryEvidence} from '../scripts/native-release-certification.mjs';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {generateKeyPairSync,sign,createHash} from 'node:crypto';
 test('latest native command preflight is read-only and fails closed on missing inventory',async()=>{
  const commands=REQUIRED_NATIVE_COMMANDS.map(signature=>({signature,present:true}));
@@ -44,7 +44,7 @@ test('native release refuses missing authority, legacy Cloudflare receipt and un
   writeFileSync(evidencePath,nonempty);
   save();assert.throws(check,/EVIDENCE_HASH_MISMATCH/);
   evidence[0].sha256=createHash('sha256').update(nonempty).digest('hex');
-  save();assert.throws(check,/APPLIED_MIGRATION_LEDGER_MISMATCH/);
+  save();assert.throws(check,/RECOVERY_TYPED_RECORD_REQUIRED/);
   payload.gates=[];save();assert.throws(check,/INCOMPLETE_NATIVE_GATES/);
   payload.expires_at='invalid';save();assert.throws(check,/STALE_NATIVE_RECEIPT/);
   payload.issued_at=new Date(Date.now()+60000).toISOString();payload.expires_at=new Date(Date.now()+120000).toISOString();save();assert.throws(check,/STALE_NATIVE_RECEIPT/);
@@ -150,4 +150,22 @@ test('PR1 closure requires exact reviewed dispositions and independent evidence 
  const altered=files.map((f,i)=>i===2?{...f,disposition:'identical'}:f);
  assert.throws(()=>run(record,{inventoryBytes:Buffer.from(JSON.stringify({source,files:altered}))}),/PR1_INVENTORY_CLASSIFICATION_INVALID/);
  assert.throws(()=>run(record,{currentSha:p=>p==='src/native.ts'?old:null}),/PR1_RESIDUAL_DISPOSITION_INCOMPLETE/);
+});
+
+test('typed recovery evidence rejects generic traces, same target, stale backup and incomplete recovery parity',()=>{
+ const sha='a'.repeat(40),reviewer='independent-reviewer',issued=Date.parse('2026-12-01T12:00:00Z');
+ const entry=(path,bytes)=>({ref:{path,sha256:createHash('sha256').update(bytes).digest('hex')},bytes});
+ const traces=['backup_manifest','restore_log','parity_report','rollback_log'].map(kind=>({kind,...entry(kind+'.txt',Buffer.from('synthetic '+kind))}));
+ const record={schema:'rticore-independent-recovery-v1',release_sha:sha,status:'PASS',reviewer,operator:'backup-operator',source_id:'source-fixture',storage_id:'external-fixture',restore_target_id:'restore-fixture',independent_storage_verified:true,isolated_restore_verified:true,encryption_verified:true,archive_checksum_verified:true,archive_sha256:'b'.repeat(64),backup_started_at:'2026-12-01T10:00:00Z',backup_completed_at:'2026-12-01T10:05:00Z',restore_started_at:'2026-12-01T10:10:00Z',restore_completed_at:'2026-12-01T10:20:00Z',verified_at:'2026-12-01T10:25:00Z',rpo_seconds:300,rto_seconds:600,approved_rpo_seconds:900,approved_rto_seconds:1800,source_table_count:188,restored_table_count:188,table_digest_matches:188,catalog_parity:true,sequence_parity:true,rollback_verified:true,artifacts:traces.map(x=>({kind:x.kind,...x.ref}))};
+ const run=(r=record,extra=traces)=>assertRecoveryEvidence({verified:[...extra,entry('recovery.json',Buffer.from(JSON.stringify(r)))],sha,reviewer,issued});
+ assert.equal(run(),true);
+ assert.throws(()=>assertRecoveryEvidence({verified:traces,sha,reviewer,issued}),/RECOVERY_TYPED_RECORD_REQUIRED/);
+ for(const [field,value] of Object.entries({release_sha:'c'.repeat(40),operator:reviewer,status:'FAIL'}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_RELEASE_OR_REVIEW_MISMATCH/);
+ for(const [field,value] of Object.entries({restore_target_id:record.source_id,storage_id:record.source_id,independent_storage_verified:false,isolated_restore_verified:false,encryption_verified:false,archive_checksum_verified:false,archive_sha256:'bad'}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_INDEPENDENCE_REQUIRED/);
+ for(const [field,value] of Object.entries({backup_started_at:'2026-12-01T11:00:00Z',verified_at:'2026-12-02T10:00:00Z',restore_completed_at:'invalid'}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_TIMELINE_INVALID/);
+ for(const [field,value] of [['rpo_seconds',901],['rto_seconds',599],['approved_rto_seconds',0],['rpo_seconds',-1]])assert.throws(()=>run({...record,[field]:value}),/RECOVERY_OBJECTIVES_NOT_MET/);
+ assert.throws(()=>run({...record,backup_started_at:'2026-11-30T09:00:00Z',backup_completed_at:'2026-11-30T09:05:00Z'}),/RECOVERY_TIMELINE_INVALID/);
+ for(const [field,value] of Object.entries({restored_table_count:187,table_digest_matches:187,catalog_parity:false,sequence_parity:false,rollback_verified:false}))assert.throws(()=>run({...record,[field]:value}),/RECOVERY_PARITY_OR_ROLLBACK_REQUIRED/);
+ assert.throws(()=>run(record,traces.slice(1)),/RECOVERY_DISTINCT_TRACES_REQUIRED/);
+ assert.throws(()=>run({...record,artifacts:record.artifacts.map(x=>({...record.artifacts[0],kind:x.kind}))}),/RECOVERY_DISTINCT_TRACES_REQUIRED/);
 });
