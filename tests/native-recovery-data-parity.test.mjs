@@ -63,3 +63,44 @@ test('malformed catalog evidence rolls back and additive mode is rejected',async
  const a=catalogMock(),b=catalogMock({invalid:true});await assert.rejects(verifyRecovery(a,b,{compareCatalog:true}),/INVALID_CATALOG_DIGEST/);assert.equal(a.commands.at(-1),'ROLLBACK');assert.equal(b.commands.at(-1),'ROLLBACK');
  await assert.rejects(verifyRecovery(mock(),mock(),{compareCatalog:true,allowAdditionalTables:true}),/CATALOG_REQUIRES_EXACT_MODE/);
 });
+
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,existsSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+const restoreScript=fileURLToPath(new URL('../scripts/native-independent-encrypted-restore.sh',import.meta.url));
+test('restore operator script parses and requires explicit confirmation',()=>{
+ assert.equal(spawnSync('bash',['-n',restoreScript]).status,0);
+ const r=spawnSync('bash',[restoreScript],{env:{PATH:process.env.PATH},encoding:'utf8'});
+ assert.notEqual(r.status,0);assert.match(r.stderr,/Explicit isolated restore confirmation required/);
+});
+test('isolated restore command contract with synthetic executables, not a real restore',()=>{
+ const root=mkdtempSync(join(tmpdir(),'rticore-restore-contract-'));
+ try{
+  const bin=join(root,'bin'),backup=join(root,'backup'),evidence=join(root,'evidence');
+  for(const d of [bin,backup,evidence])mkdirSync(d);
+  const archive='synthetic encrypted archive fixture',metadata='source_host=source.example.invalid\\nsource_database=source_db\\nserver_version_num=180000\\nsource_tls=verified\\nstatus=encrypted_dump_created_not_restore_certified\\n'.replaceAll('\\n','\n');
+  const digest=x=>createHash('sha256').update(x).digest('hex'),a=digest(archive),m=digest(metadata);
+  for(const [name,value] of Object.entries({'database.dump.age':archive,'metadata.txt':metadata,'SHA256SUMS':a+'  database.dump.age\n'+m+'  metadata.txt\n',COMPLETE:'synthetic complete'}))writeFileSync(join(backup,name),value);
+  const marker=join(root,'restore-called'),key=join(root,'identity'),pass=join(root,'passfile');
+  writeFileSync(key,'synthetic');writeFileSync(pass,'synthetic');
+  const mock=(name,body)=>writeFileSync(join(bin,name),'#!/bin/bash\nset -eu\n'+body+'\n',{mode:0o700});
+  mock('psql','case "$*" in *server_version_num*) printf "180000|restore_db|restore_operator|t\\n";; *) printf "%s\\n" "$MOCK_EMPTY";; esac');
+  mock('age','[[ "$MOCK_DECRYPT" == ok ]] || exit 3; cat "${@: -1}"');
+  mock('pg_restore','if [[ "$1" == --version ]]; then echo "pg_restore (PostgreSQL) 18.1"; exit 0; fi; printf "%s\\n" "$*" > "$MOCK_MARKER"; cat >/dev/null; [[ "$MOCK_RESTORE" == ok ]]');
+  const env={PATH:bin+':'+process.env.PATH,PGHOST:'target.example.invalid',PGPORT:'5432',PGDATABASE:'restore_db',PGUSER:'restore_operator',PGPASSFILE:pass,RTICORE_RESTORE_CONFIRM:'independently_verified_empty_isolated_target',RTICORE_RESTORE_EXPECTED_HOST:'target.example.invalid',RTICORE_RESTORE_EXPECTED_DATABASE:'restore_db',RTICORE_RESTORE_BACKUP_DIR:backup,RTICORE_RESTORE_AGE_IDENTITY:key,RTICORE_RESTORE_EXPECTED_ARCHIVE_SHA256:a,RTICORE_RESTORE_EXPECTED_METADATA_SHA256:m,RTICORE_RESTORE_EVIDENCE_DIR:evidence,MOCK_MARKER:marker,MOCK_EMPTY:'t',MOCK_DECRYPT:'ok',MOCK_RESTORE:'ok'};
+  const run=extra=>spawnSync('bash',[restoreScript],{env:{...env,...extra},encoding:'utf8'});
+  for(const override of [{PGHOST:'source.example.invalid',RTICORE_RESTORE_EXPECTED_HOST:'source.example.invalid'},{MOCK_EMPTY:'f'},{MOCK_DECRYPT:'bad'},{RTICORE_RESTORE_EXPECTED_ARCHIVE_SHA256:'0'.repeat(64)}]){
+   const result=run(override);assert.notEqual(result.status,0,result.stderr);assert.equal(existsSync(marker),false);
+  }
+  assert.ok(readdirSync(evidence).every(d=>!existsSync(join(evidence,d,'RESTORE_COMPLETE'))));
+  const failed=run({MOCK_RESTORE:'bad'});assert.notEqual(failed.status,0);
+  assert.ok(readdirSync(evidence).every(d=>!existsSync(join(evidence,d,'RESTORE_COMPLETE'))));
+  const result=run({});assert.equal(result.status,0,result.stderr);
+  const args=readFileSync(marker,'utf8');assert.match(args,/--single-transaction/);assert.match(args,/--exit-on-error/);assert.doesNotMatch(args,/--clean|--create|--no-owner|--no-privileges/);
+  const complete=readdirSync(evidence).filter(d=>existsSync(join(evidence,d,'RESTORE_COMPLETE')));assert.equal(complete.length,1);
+  assert.match(readFileSync(join(evidence,complete[0],'restore-result.txt'),'utf8'),/status=restored_not_parity_certified/);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
