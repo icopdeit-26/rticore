@@ -25,7 +25,7 @@ export function createMaintenanceScope(db,args){
   }catch(e){
    // A failed COMMIT response cannot distinguish committed from rolled back.
    // Even a successful subsequent ROLLBACK does not resolve that ambiguity.
-   try{await db.query('ROLLBACK');}catch{throw stop();}
+   try{const rollback=await db.query('ROLLBACK');if(rollback.command!=='ROLLBACK')throw Error('Maintenance rollback not confirmed');}catch{throw stop();}
    if(phase!=='work')throw stop();
    throw e;
   }
