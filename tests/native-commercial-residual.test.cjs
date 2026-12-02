@@ -81,8 +81,8 @@ test('native scheduler rejects privileged connection before mutation and rolls b
    async connect(){}
    async end(){closed=true;}
    async query(sql,args){queries.push({sql,args});
-    if(sql==='BEGIN'){assert.equal(tx,null);tx=[];scoped=false;authorized=false;return {rows:[]};}
-    if(sql==='COMMIT'||sql==='ROLLBACK'){assert.ok(tx);transactions.push({queries:tx,outcome:sql});tx=null;scoped=false;authorized=false;return {rows:[]};}
+    if(sql==='BEGIN'){assert.equal(tx,null);tx=[];scoped=false;authorized=false;return {rows:[],command:sql};}
+    if(sql==='COMMIT'||sql==='ROLLBACK'){assert.ok(tx);transactions.push({queries:tx,outcome:sql});tx=null;scoped=false;authorized=false;return {rows:[],command:sql};}
     if(tx)tx.push(sql);
     if(sql.includes("nullif(current_setting(")){assert.ok(tx);return {rows:[{tenant:contaminated?'other':null,entity:null,owner:null}]};}
     if(sql.includes("set_config(")){assert.ok(tx);assert.deepEqual(Array.from(args),['tenant-a','entity-a']);assert.match(sql,/set_config\('rticore.tenant_id',\$1,true\)/);assert.match(sql,/set_config\('rticore.legal_entity_id',\$2,true\)/);scoped=true;return {rows:[]};}
@@ -97,11 +97,12 @@ test('native scheduler rejects privileged connection before mutation and rolls b
     return {rows:[]};
    }
   }
-  let error;try{await vm.runInNewContext(code,{exports:{},URL,process,console:{log:x=>logs.push(JSON.parse(x))},require:n=>{if(n==='pg')return {Client};if(n==='node:crypto')return {randomUUID:()=> '12345678-1234-1234-1234-123456789abc'};if(n==='./hostinger-runtime-privileges.mjs')return {assertRuntimeLeastPrivilege:async()=>{privilegeChecked=true;if(privileged)throw Error('Runtime database privilege certification failed');}};throw Error('Unexpected worker import: '+n);}});}catch(e){error=e;}
+  const maintenanceTransaction=await import('../scripts/native-operations-transaction.mjs');
+  let error;try{await vm.runInNewContext(code,{exports:{},URL,process,console:{log:x=>logs.push(JSON.parse(x))},require:n=>{if(n==='pg')return {Client};if(n==='node:crypto')return {randomUUID:()=> '12345678-1234-1234-1234-123456789abc'};if(n==='./native-operations-transaction.mjs')return maintenanceTransaction;if(n==='./hostinger-runtime-privileges.mjs')return {assertRuntimeLeastPrivilege:async()=>{privilegeChecked=true;if(privileged)throw Error('Runtime database privilege certification failed');}};throw Error('Unexpected worker import: '+n);}});}catch(e){error=e;}
   return {queries,logs,transactions,closed,privilegeChecked,error,exitCode:process.exitCode};
  }
  const denied=await run({privileged:true});assert.match(String(denied.error),/privilege certification failed/);assert.equal(denied.privilegeChecked,true);assert.equal(denied.closed,true);assert.ok(!denied.queries.some(x=>x.sql.includes('INSERT')));
- for(const opts of [{contaminated:true},{unauthorized:true}]){const blocked=await run(opts);assert.match(String(blocked.error),/Maintenance scope contaminated|Maintenance authorization denied/);assert.equal(blocked.closed,true);assert.equal(blocked.transactions[0].outcome,'ROLLBACK');assert.ok(!blocked.queries.some(x=>x.sql.includes('INSERT INTO')));}
+ for(const opts of [{contaminated:true},{unauthorized:true}]){const blocked=await run(opts);assert.match(String(blocked.error),/Maintenance transaction unavailable or uncertain/);assert.equal(blocked.closed,true);assert.equal(blocked.transactions[0].outcome,'ROLLBACK');assert.ok(!blocked.queries.some(x=>x.sql.includes('INSERT INTO')));}
  const empty=await run({idle:true});assert.equal(empty.error,undefined);assert.equal(empty.exitCode,undefined);assert.equal(empty.closed,true);assert.equal(empty.logs[0].idle,true);assert.equal(empty.logs[0].claimed,0);assert.equal(empty.logs[0].counts.succeeded,0);assert.equal(empty.transactions.length,2);assert.ok(empty.transactions.every(x=>x.outcome==='COMMIT'));assert.ok(!empty.queries.some(x=>x.sql.includes('FOR UPDATE')));
  const valid=await run();assert.equal(valid.error,undefined);assert.equal(valid.exitCode,undefined);assert.equal(valid.logs[0].outcomes[0],'succeeded');assert.equal(valid.logs[0].event,'native_operations_cycle');assert.equal(valid.logs[0].claimed,1);assert.equal(valid.logs[0].counts.succeeded,1);assert.equal(valid.logs[0].idle,false);assert.equal(valid.logs[0].automatic_posting,false);assert.ok(valid.queries.some(x=>x.sql==='COMMIT'));
  for(const failedFinish of [false,true]){
