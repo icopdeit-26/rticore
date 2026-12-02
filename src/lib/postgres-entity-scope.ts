@@ -36,8 +36,8 @@ export async function executeAuthorizedEntityBatch(pool:{connect():Promise<Batch
  let discard:Error|undefined;
  try{
   await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
-  const prior=await client.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity");
-  if(prior.rows.length!==1||prior.rows[0].tenant!==null||prior.rows[0].entity!==null){discard=Error('Unexpected pooled scope');throw Error('ENTITY_SCOPE_POOL_CONTAMINATED');}
+  const prior=await client.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner");
+  if(prior.rows.length!==1||prior.rows[0].tenant!==null||prior.rows[0].entity!==null||prior.rows[0].owner!==null){discard=Error('Unexpected pooled scope');throw Error('ENTITY_SCOPE_POOL_CONTAMINATED');}
   const tokenHash=createHash('sha256').update(scope.sessionToken).digest('hex');
   const auth=await client.query(entityScopeAuthorizationSQL,[tokenHash,scope.tenant,scope.entity,scope.capability]);
   if(auth.rows.length!==1||typeof auth.rows[0].email!=='string'||(scope.expectedActor&&(auth.rows[0].email!==scope.expectedActor.email||auth.rows[0].role!==scope.expectedActor.role)))throw Error('ENTITY_SCOPE_DENIED');

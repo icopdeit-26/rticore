@@ -19,12 +19,28 @@ test('native entity authorization requires complete enrolled credentials before 
  for(const eligible of [false,true]){
   const calls=[];let released=false;
   const pool={connect:async()=>({query:async(sql,args)=>{calls.push(sql);
-   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null}]};
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null}]};
    if(sql===entityScopeAuthorizationSQL){assert.equal(args.length,4);return {rows:eligible?[scope.expectedActor]:[]};}
    return {rows:[],rowCount:0};
   },release:()=>{released=true;}})};
   if(eligible){await executeAuthorizedEntityBatch(pool,scope,statements);assert.ok(calls.includes(statements[0].sql));assert.equal(calls.at(-1),'COMMIT');}
   else{await assert.rejects(executeAuthorizedEntityBatch(pool,scope,statements),/ENTITY_SCOPE_DENIED/);assert.ok(!calls.includes(statements[0].sql));assert.ok(!calls.some(x=>x.includes("set_config(")));assert.equal(calls.at(-1),'ROLLBACK');}
   assert.equal(released,true);
+ }
+});
+
+test('entity transaction rejects all preexisting pooled scopes before IAM or business SQL',async()=>{
+ const {executeAuthorizedEntityBatch}=await import('../src/lib/postgres-entity-scope.ts');
+ const scope={sessionToken:'a'.repeat(43),tenant:'t',entity:'a',capability:'resource'};
+ for(const field of ['tenant','entity','owner']){
+  const calls=[];let discarded;
+  const pool={connect:async()=>({query:async sql=>{
+   calls.push(sql);
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null,[field]:'contaminated'}]};
+   return {rows:[],rowCount:0};
+  },release:error=>{discarded=error;}})};
+  await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[{sql:'SELECT 42',args:[]}]),/ENTITY_SCOPE_POOL_CONTAMINATED/);
+  assert.equal(calls.length,3);assert.match(calls[0],/^BEGIN/);assert.match(calls[1],/rticore.report_owner_email/);assert.equal(calls[2],'ROLLBACK');
+  assert.ok(discarded instanceof Error);
  }
 });
