@@ -108,7 +108,7 @@ test('isolated restore command contract with synthetic executables, not a real r
 
 test('maintenance transactions stop after ambiguous commit or rollback and never acknowledge failure',async()=>{
  const {createMaintenanceScope,runMaintenanceJob,MaintenanceTransactionUncertain}=await import('../scripts/native-operations-transaction.mjs');
- for(const fault of ['begin','scope','auth','commit','commit-tag','rollback']){
+ for(const fault of ['begin','scope','auth','commit','commit-tag','rollback','rollback-tag']){
   const calls=[];let ack=0;
   const db={query:async sql=>{
    calls.push(sql);
@@ -118,10 +118,11 @@ test('maintenance transactions stop after ambiguous commit or rollback and never
    if(sql==='COMMIT'&&fault==='commit')throw Error('connection interrupted');
    if(sql==='COMMIT'&&fault==='commit-tag')return {command:'ROLLBACK'};
    if(sql==='ROLLBACK'&&fault==='rollback')throw Error('connection interrupted');
+   if(sql==='ROLLBACK'&&fault==='rollback-tag')return {command:'UNKNOWN'};
    return {command:sql,rows:[]};
   }};
   const scoped=createMaintenanceScope(db,['t','e','actor']);
-  await assert.rejects(runMaintenanceJob(scoped,async()=>{if(fault==='rollback')throw Error('business failure');},async()=>{ack++;return {ok:true};}),MaintenanceTransactionUncertain);
+  await assert.rejects(runMaintenanceJob(scoped,async()=>{if(fault==='rollback'||fault==='rollback-tag')throw Error('business failure');},async()=>{ack++;return {ok:true};}),MaintenanceTransactionUncertain);
   assert.equal(ack,0,fault);
   const count=calls.length;
   await assert.rejects(scoped(async()=>{throw Error('must not execute');}),MaintenanceTransactionUncertain);
