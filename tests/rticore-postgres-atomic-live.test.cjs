@@ -73,9 +73,11 @@ test('actual PostgreSQL: authenticated entity scope, denied scope, atomic rollba
   await pool.query("UPDATE rticore_iam_sessions SET last_seen=now()");
   await pool.query("UPDATE rticore_members SET active=0");
   await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_DENIED/);
-  await pool.query("SELECT set_config('rticore.tenant_id','contaminated',false)");
-  await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_POOL_CONTAMINATED/);
-  assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant")).rows,[{tenant:null}]);
+  for(const key of ['rticore.tenant_id','rticore.legal_entity_id','rticore.report_owner_email']){
+   await pool.query("SELECT set_config($1,'contaminated',false)",[key]);
+   await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_POOL_CONTAMINATED/);
+   assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner")).rows,[{tenant:null,entity:null,owner:null}]);
+  }
  }finally{await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();}
 });
 

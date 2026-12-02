@@ -78,7 +78,7 @@ CREATE OR REPLACE FUNCTION strftime(fmt text, val text, VARIADIC mods text[] DEF
 DECLARE ts timestamp; m text; out text := ''; i integer := 1; c text;
 BEGIN
   IF val IS NULL THEN RETURN NULL; END IF;
-  IF val = 'now' THEN ts := clock_timestamp() AT TIME ZONE 'UTC';
+  IF val = 'now' THEN ts := statement_timestamp() AT TIME ZONE 'UTC';
   ELSE BEGIN ts := val::timestamp; EXCEPTION WHEN OTHERS THEN RETURN NULL; END; END IF;
   FOREACH m IN ARRAY coalesce(mods, '{}') LOOP ts := ts + m::interval; END LOOP;
   WHILE i <= length(fmt) LOOP
