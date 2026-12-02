@@ -108,11 +108,12 @@ test('isolated restore command contract with synthetic executables, not a real r
 
 test('maintenance transactions stop after ambiguous commit or rollback and never acknowledge failure',async()=>{
  const {createMaintenanceScope,runMaintenanceJob,MaintenanceTransactionUncertain}=await import('../scripts/native-operations-transaction.mjs');
- for(const fault of ['begin','scope','auth','commit','commit-tag','rollback','rollback-tag']){
+ for(const fault of ['begin','begin-tag','scope','auth','commit','commit-tag','rollback','rollback-tag']){
   const calls=[];let ack=0;
   const db={query:async sql=>{
    calls.push(sql);
    if(sql==='BEGIN'&&fault==='begin')throw Error('begin failed');
+   if(sql==='BEGIN'&&fault==='begin-tag')return {command:'UNKNOWN'};
    if(sql.includes("nullif(current_setting("))return {rows:[{tenant:fault==='scope'?'wrong':null,entity:null,owner:null}]};
    if(sql.includes('AS allowed'))return {rows:[{allowed:fault!=='auth'}]};
    if(sql==='COMMIT'&&fault==='commit')throw Error('connection interrupted');
