@@ -8,7 +8,7 @@ export function createMaintenanceScope(db,args){
  const stop=()=>{unusable=true;return new MaintenanceTransactionUncertain();};
  return async work=>{
   if(unusable)throw stop();
-  try{await db.query('BEGIN');}catch{throw stop();}
+  try{const begin=await db.query('BEGIN');if(begin.command!=='BEGIN')throw Error('Maintenance begin not confirmed');}catch{throw stop();}
   let phase='setup';
   try{
    const prior=(await db.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity,nullif(current_setting('rticore.report_owner_email',true),'') AS owner")).rows;
