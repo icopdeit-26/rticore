@@ -104,3 +104,49 @@ test('isolated restore command contract with synthetic executables, not a real r
   assert.match(readFileSync(join(evidence,complete[0],'restore-result.txt'),'utf8'),/status=restored_not_parity_certified/);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+
+test('maintenance transactions stop after ambiguous commit or rollback and never acknowledge failure',async()=>{
+ const {createMaintenanceScope,runMaintenanceJob,MaintenanceTransactionUncertain}=await import('../scripts/native-operations-transaction.mjs');
+ for(const fault of ['begin','scope','auth','commit','commit-tag','rollback']){
+  const calls=[];let ack=0;
+  const db={query:async sql=>{
+   calls.push(sql);
+   if(sql==='BEGIN'&&fault==='begin')throw Error('begin failed');
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:fault==='scope'?'wrong':null,entity:null,owner:null}]};
+   if(sql.includes('AS allowed'))return {rows:[{allowed:fault!=='auth'}]};
+   if(sql==='COMMIT'&&fault==='commit')throw Error('connection interrupted');
+   if(sql==='COMMIT'&&fault==='commit-tag')return {command:'ROLLBACK'};
+   if(sql==='ROLLBACK'&&fault==='rollback')throw Error('connection interrupted');
+   return {command:sql,rows:[]};
+  }};
+  const scoped=createMaintenanceScope(db,['t','e','actor']);
+  await assert.rejects(runMaintenanceJob(scoped,async()=>{if(fault==='rollback')throw Error('business failure');},async()=>{ack++;return {ok:true};}),MaintenanceTransactionUncertain);
+  assert.equal(ack,0,fault);
+  const count=calls.length;
+  await assert.rejects(scoped(async()=>{throw Error('must not execute');}),MaintenanceTransactionUncertain);
+  assert.equal(calls.length,count,fault);
+ }
+});
+
+test('maintenance failure acknowledgement requires a confirmed rollback and separately scoped transaction',async()=>{
+ const {createMaintenanceScope,runMaintenanceJob}=await import('../scripts/native-operations-transaction.mjs');
+ const calls=[];let ack=0;
+ const db={query:async(sql,args)=>{
+  calls.push(sql);
+  if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null}]};
+  if(sql.includes('set_config'))assert.deepEqual(args,['t','e']);
+  if(sql.includes('AS allowed')){assert.deepEqual(args,['t','e','actor']);return {rows:[{allowed:true}]};}
+  return {command:sql,rows:[]};
+ }};
+ const scoped=createMaintenanceScope(db,['t','e','actor']);
+ const result=await runMaintenanceJob(scoped,async()=>{calls.push('work');throw Error('business failure');},async()=>{calls.push('ack');ack++;return {ok:true};});
+ assert.equal(result,'retry_or_dead_letter');assert.equal(ack,1);
+ assert.equal(calls.filter(x=>x==='BEGIN').length,2);
+ assert.ok(calls.indexOf('work')<calls.indexOf('ROLLBACK'));
+ assert.ok(calls.indexOf('ROLLBACK')<calls.lastIndexOf('BEGIN'));
+ assert.ok(calls.lastIndexOf('BEGIN')<calls.indexOf('ack'));
+ assert.equal(calls.at(-1),'COMMIT');
+ assert.equal(await runMaintenanceJob(scoped,async()=>{},async()=>{throw Error('must not acknowledge');}),'succeeded');
+ assert.equal(await runMaintenanceJob(scoped,async()=>{throw Error('lease lost');},async()=>({ok:false})),'lease_lost');
+});
