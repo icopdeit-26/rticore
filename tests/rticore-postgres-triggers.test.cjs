@@ -81,6 +81,16 @@ test('new Lead creates its response SLA row (120 minutes)',async()=>{
   assert.equal((Date.parse(response_due_at)-Date.parse(assigned_at))/60000,120);
 });
 
+test('statement-stable UTC SLA timestamps remain exact across a wall-clock second boundary',async()=>{
+  const r=await pg.query(`WITH first_time AS MATERIALIZED (
+    SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now') AS assigned_at
+  ), delayed AS MATERIALIZED (
+    SELECT assigned_at,pg_sleep(1.1) FROM first_time
+  ) SELECT assigned_at,strftime('%Y-%m-%dT%H:%M:%SZ','now','+120 minutes') AS response_due_at FROM delayed`);
+  const {assigned_at,response_due_at}=r.rows[0];
+  assert.equal(Date.parse(response_due_at)-Date.parse(assigned_at),120*60000);
+});
+
 test('backfill gives pre-trigger open Leads a legacy SLA without inventing a response',async()=>{
   await pg.exec(`INSERT INTO rticore_marketing_leads(id,tenant_id,lead_number,account_name,source,service_family,assigned_sales_email,created_by,updated_by) VALUES('lead-old',${T},'LD-OLD','PT Lama','Website','VAPT','sales.a@uat.invalid','admin@uat.invalid','admin@uat.invalid')`);
   await pg.exec(`DELETE FROM rticore_sales_lead_sla WHERE lead_id='lead-old'`); // simulate data written before triggers
