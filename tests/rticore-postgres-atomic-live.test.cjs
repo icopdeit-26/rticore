@@ -34,7 +34,7 @@ test('actual PostgreSQL: authenticated entity scope, denied scope, atomic rollba
   pool=new Pool({connectionString:url,max:1,options:'-c search_path='+schema});
   await pool.query(`CREATE TABLE rticore_iam_sessions(token_hash text PRIMARY KEY,email text,expires_at timestamptz,last_seen timestamptz);
  CREATE TABLE rticore_members(email text PRIMARY KEY,active int,role text);
- CREATE TABLE rticore_iam_credentials(email text PRIMARY KEY,enrolled_at timestamptz);
+ CREATE TABLE rticore_iam_credentials(email text PRIMARY KEY,enrolled_at timestamptz,password_hash text,totp_cipher text,invite_hash text,invite_expires timestamptz);
  CREATE TABLE rticore_erp_org_units(tenant_id text,id text,active int,kind text,parent_id text);
  CREATE TABLE rticore_erp_staff_org(tenant_id text,email text,unit_id text,status text);
  CREATE TABLE rticore_erp_role_capability_matrix(role text,capability text,allowed int);
@@ -43,7 +43,7 @@ test('actual PostgreSQL: authenticated entity scope, denied scope, atomic rollba
   const token=randomBytes(32).toString('base64url'),hash=createHash('sha256').update(token).digest('hex');
   await pool.query("INSERT INTO rticore_iam_sessions VALUES($1,'qa@example.invalid',now()+interval '1 hour',now())",[hash]);
   await pool.query(`INSERT INTO rticore_members VALUES('qa@example.invalid',1,'finance');
- INSERT INTO rticore_iam_credentials VALUES('qa@example.invalid',now());
+ INSERT INTO rticore_iam_credentials VALUES('qa@example.invalid',now(),'synthetic-password-hash','synthetic-totp-cipher',NULL,NULL);
  INSERT INTO rticore_erp_org_units VALUES('t','a',1,'legal_entity',NULL),('t','b',1,'legal_entity',NULL),('t','dept',1,'department','a');
  INSERT INTO rticore_erp_staff_org VALUES('t','qa@example.invalid','dept','approved');
  INSERT INTO rticore_erp_role_capability_matrix VALUES('finance','forecast',1);
@@ -55,6 +55,14 @@ test('actual PostgreSQL: authenticated entity scope, denied scope, atomic rollba
   const expected={...scope,expectedActor:{email:'qa@example.invalid',role:'finance'}};
   assert.equal((await executeAuthorizedEntityBatch(pool,expected,[probe]))[0].rows[0].entity,'a');
   for(const expectedActor of [{email:'other@example.invalid',role:'finance'},{email:'qa@example.invalid',role:'admin'}])await assert.rejects(executeAuthorizedEntityBatch(pool,{...scope,expectedActor},[probe]),/ENTITY_SCOPE_DENIED/);
+  // Exercise each missing or pending credential on a real isolated PostgreSQL schema.
+  for(const mutation of ["enrolled_at=NULL","password_hash=NULL","password_hash=''","totp_cipher=NULL","totp_cipher=''","invite_hash='pending-fixture'","invite_expires=now()+interval '1 hour'"]){
+   await pool.query('UPDATE rticore_iam_credentials SET '+mutation);
+   await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[{sql:'INSERT INTO scope_probe VALUES(9,10)',args:[]}]),/ENTITY_SCOPE_DENIED/);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM scope_probe')).rows[0].n,0);
+   await pool.query("UPDATE rticore_iam_credentials SET enrolled_at=now(),password_hash='synthetic-password-hash',totp_cipher='synthetic-totp-cipher',invite_hash=NULL,invite_expires=NULL");
+  }
+  assert.equal((await executeAuthorizedEntityBatch(pool,expected,[probe]))[0].rows[0].entity,'a');
   const reset=await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity");
   assert.deepEqual(reset.rows,[{tenant:null,entity:null}]);
   for(const override of [{entity:'b'},{tenant:'other'},{capability:'other'},{sessionToken:randomBytes(32).toString('base64url')}])await assert.rejects(executeAuthorizedEntityBatch(pool,{...scope,...override},[probe]),/ENTITY_SCOPE_DENIED/);
