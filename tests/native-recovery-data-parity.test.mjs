@@ -163,3 +163,10 @@ test('exact recovery detects sequence state mismatch even when catalog hashes ag
  await assert.rejects(verifyRecovery(a,b,{compareCatalog:true}),/INVALID_SEQUENCE_STATE/);
  assert.equal(a.commands.at(-1),'ROLLBACK');assert.equal(b.commands.at(-1),'ROLLBACK');
 });
+
+test('exact catalog grant fingerprint includes explicit column ACLs',()=>{
+ const sql=recoveryCatalogSQL();
+ assert.match(sql,/aclexplode\(col\.attacl\)/);
+ assert.match(sql,/col\.attname::text AS column_name/);
+ assert.match(sql,/NULL::text AS column_name/);
+});
