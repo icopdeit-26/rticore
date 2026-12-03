@@ -46,9 +46,9 @@ test('session canonicalization failure aborts and rolls back both endpoints',asy
 });
 
 const catalogCategories=['columns','constraints','indexes','routines','triggers','sequences','views','policies','owners','grants','routine_grants'];
-function catalogMock({different=false,invalid=false}={}){
+function catalogMock({different=false,invalid=false,isCalled=true,sequenceValue='7',invalidState=false}={}){
  const client=mock();const query=client.query.bind(client);
- client.query=async q=>{if(q.includes("AS routine_grants")){client.commands.push(q);return {rows:[Object.fromEntries(catalogCategories.map(k=>[k,{n:'1',digest:invalid?'invalid':different&&k==='constraints'?'b'.repeat(64):digest}]))]};}return query(q);};return client;
+ client.query=async q=>{if(q.includes("AS routine_grants")){client.commands.push(q);return {rows:[Object.fromEntries(catalogCategories.map(k=>[k,{n:'1',digest:invalid?'invalid':different&&k==='constraints'?'b'.repeat(64):digest}]))]};}if(q.includes('SELECT sequencename AS name'))return {rows:[{name:'fixture_seq'}]};if(q.includes('SELECT last_value::text AS last_value,is_called'))return {rows:[{last_value:sequenceValue,is_called:invalidState?'invalid':isCalled}]};return query(q);};return client;
 }
 test('exact catalog mode compares all categories in the read-only transaction',async()=>{
  const a=catalogMock(),b=catalogMock();const result=await verifyRecovery(a,b,{compareCatalog:true});
@@ -151,4 +151,15 @@ test('maintenance failure acknowledgement requires a confirmed rollback and sepa
  assert.equal(calls.at(-1),'COMMIT');
  assert.equal(await runMaintenanceJob(scoped,async()=>{},async()=>{throw Error('must not acknowledge');}),'succeeded');
  assert.equal(await runMaintenanceJob(scoped,async()=>{throw Error('lease lost');},async()=>({ok:false})),'lease_lost');
+});
+
+test('exact recovery detects sequence state mismatch even when catalog hashes agree',async()=>{
+ for(const options of [{isCalled:false},{sequenceValue:'8'}]){
+  const result=await verifyRecovery(catalogMock(),catalogMock(options),{compareCatalog:true});
+  assert.equal(result.complete,false);
+  assert.deepEqual(result.catalog.categories.filter(c=>!c.matched).map(c=>c.category),['sequences']);
+ }
+ const a=catalogMock(),b=catalogMock({invalidState:true});
+ await assert.rejects(verifyRecovery(a,b,{compareCatalog:true}),/INVALID_SEQUENCE_STATE/);
+ assert.equal(a.commands.at(-1),'ROLLBACK');assert.equal(b.commands.at(-1),'ROLLBACK');
 });

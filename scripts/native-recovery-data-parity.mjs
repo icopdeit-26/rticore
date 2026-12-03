@@ -1,4 +1,6 @@
 import {pathToFileURL} from 'node:url';
+import {readFileSync} from 'node:fs';
+export const recoverySequenceCatalogSQL=readFileSync(new URL('./native-recovery-sequence-catalog.sql',import.meta.url),'utf8').trim();
 
 const requireCondition=(ok,message)=>{if(!ok)throw Error(message);};
 const quoteIdent=name=>'"'+String(name).replaceAll('"','""')+'"';
@@ -12,9 +14,6 @@ export function recoveryDigestSQL(name){
  return `SELECT count(*)::text AS n,encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h COLLATE "C"),''),'UTF8')),'hex') AS digest
  FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') AS h FROM ${table} t) s`;
 }
-// Include sequence ownership, not just its numeric parameters. Detached serial
-// sequences otherwise look identical after restore.
-export const recoverySequenceCatalogSQL="SELECT s.schemaname,s.sequencename,s.data_type,s.start_value,s.min_value,s.max_value,s.increment_by,s.cycle,s.cache_size,s.last_value,\n (SELECT coalesce(jsonb_agg(jsonb_build_array(tn.nspname,t.relname,a.attname,d.deptype) ORDER BY tn.nspname COLLATE \"C\",t.relname COLLATE \"C\",a.attname COLLATE \"C\",d.deptype),'[]'::jsonb)\n FROM pg_class c JOIN pg_namespace sn ON sn.oid=c.relnamespace\n JOIN pg_depend d ON d.classid='pg_class'::regclass AND d.objid=c.oid AND d.objsubid=0 AND d.refclassid='pg_class'::regclass AND d.refobjsubid>0 AND d.deptype IN ('a','i')\n JOIN pg_class t ON t.oid=d.refobjid JOIN pg_namespace tn ON tn.oid=t.relnamespace\n JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=d.refobjsubid\n WHERE c.relkind='S' AND sn.nspname=s.schemaname AND c.relname=s.sequencename) AS owned_by\n FROM pg_sequences s WHERE s.schemaname='public'";
 // Exact public-catalog comparison only; not a full cluster/restore certification.
 const catalogQueries={
   "columns": "SELECT c.relname AS tbl,a.attname AS col,a.attnum AS ordinal,format_type(a.atttypid,a.atttypmod) AS typ,a.attnotnull AS required,a.attidentity AS identity,a.attgenerated AS generated,pg_get_expr(d.adbin,d.adrelid) AS def FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped",
@@ -40,6 +39,26 @@ async function compareRecoveryCatalog(source,target){
   requireCondition(x&&y&&typeof x.n==='string'&&typeof y.n==='string'&&/^[0-9]+$/.test(x.n)&&/^[0-9]+$/.test(y.n)&&typeof x.digest==='string'&&typeof y.digest==='string'&&/^[a-f0-9]{64}$/.test(x.digest)&&/^[a-f0-9]{64}$/.test(y.digest),'INVALID_CATALOG_DIGEST');
   return {category,sourceCount:x.n,targetCount:y.n,matched:x.n===y.n&&x.digest===y.digest};
  });
+ // pg_sequences does not expose is_called. Read the sequence relations
+ // directly; a restored sequence must generate the same next value.
+ const states=await Promise.all([source,target].map(async client=>{
+  const inventory=await client.query("SELECT sequencename AS name FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename COLLATE \"C\"");
+  const values=new Map();
+  for(const {name} of inventory.rows){
+   requireCondition(typeof name==='string'&&name.length>0&&!values.has(name),'INVALID_SEQUENCE_INVENTORY');
+   const state=await client.query('SELECT last_value::text AS last_value,is_called FROM public.'+quoteIdent(name));
+   const row=state.rows[0];
+   requireCondition(state.rows.length===1&&typeof row.last_value==='string'&&/^-?\d+$/.test(row.last_value)&&typeof row.is_called==='boolean','INVALID_SEQUENCE_STATE');
+   values.set(name,row);
+  }
+  return values;
+ }));
+ const [sourceStates,targetStates]=states;
+ const sequenceStateMatched=sourceStates.size===targetStates.size&&[...sourceStates].every(([name,x])=>{
+  const y=targetStates.get(name);return y&&x.last_value===y.last_value&&x.is_called===y.is_called;
+ });
+ const sequences=results.find(x=>x.category==='sequences');
+ sequences.matched=sequences.matched&&sequenceStateMatched&&BigInt(sequences.sourceCount)===BigInt(sourceStates.size)&&BigInt(sequences.targetCount)===BigInt(targetStates.size);
  return {complete:results.every(x=>x.matched),categories:results};
 }
 export async function verifyRecovery(source,target,{allowAdditionalTables=false,compareCatalog=false}={}){
