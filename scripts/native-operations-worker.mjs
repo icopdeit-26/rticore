@@ -1,6 +1,7 @@
 // Run from a restricted Hostinger cron/service account; never an automatic approval/posting job.
 import pg from 'pg';
 import {randomUUID} from 'node:crypto';
+import {createMaintenanceScope,runMaintenanceJob} from './native-operations-transaction.mjs';
 import {assertRuntimeLeastPrivilege} from './hostinger-runtime-privileges.mjs';
 const {Client}=pg;
 const env=process.env;
@@ -19,20 +20,7 @@ try {
  // Every queue write, claim, side effect and failure acknowledgement uses
  // its own scoped transaction on this dedicated connection. Never use
  // session-wide settings or fall back to an unscoped query.
- const scoped=async work=>{
-  await db.query('BEGIN');
-  try{
-   const prior=(await db.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity,nullif(current_setting('rticore.report_owner_email',true),'') AS owner")).rows;
-   if(prior.length!==1||prior[0].tenant!==null||prior[0].entity!==null||prior[0].owner!==null)throw Error('Maintenance scope contaminated');
-   await db.query("SELECT set_config('rticore.tenant_id',$1,true),set_config('rticore.legal_entity_id',$2,true)",args.slice(0,2));
-   const auth=(await db.query('SELECT rticore_fg_maintenance_actor($1,$2,$3) AS allowed',args)).rows;
-   if(auth.length!==1||auth[0].allowed!==true)throw Error('Maintenance authorization denied');
-   const value=await work();
-   await db.query('COMMIT');return value;
-  }catch(e){
-   await db.query('ROLLBACK');throw e;
-  }
- };
+ const scoped=createMaintenanceScope(db,args);
  // Five minute idempotency window; repeated cron invocations do not duplicate work.
  await scoped(async()=>{
   const bucket=String((await db.query('SELECT floor(extract(epoch from statement_timestamp())/300)::bigint AS bucket')).rows[0]?.bucket);
@@ -46,8 +34,7 @@ try {
   const token=randomUUID();
   const job=await scoped(async()=>(await db.query('SELECT * FROM rticore_native_job_claim($1,$2,$3,$4)',[...args,token])).rows[0]);
   if(!job)break;
-  try{
-   await scoped(async()=>{
+  outcomes.push(await runMaintenanceJob(scoped,async()=>{
     // Lock the claimed row during side effects; a stale worker must not execute.
     const owned=(await db.query("SELECT id FROM rticore_native_jobs WHERE tenant_id=$1 AND legal_entity_id=$2 AND id=$3 AND lease_token=$4 AND status='running' AND lease_until>clock_timestamp() FOR UPDATE",[args[0],args[1],job.job_id,token])).rows[0];
     if(!owned)throw Error('Lease lost');
@@ -56,12 +43,7 @@ try {
     else throw Error('Unsupported job kind');
     const done=(await db.query("SELECT rticore_native_job_finish($1,$2,$3,$4,$5,true) AS ok FROM rticore_native_jobs WHERE tenant_id=$1 AND legal_entity_id=$2 AND id=$4 AND lease_token=$5 AND status='running' AND lease_until>clock_timestamp()",[...args,job.job_id,token])).rows[0];
     if(done?.ok!==true)throw Error('Job finish rejected');
-   });
-   outcomes.push('succeeded');
-  }catch{
-   const failed=await scoped(async()=>(await db.query('SELECT rticore_native_job_finish($1,$2,$3,$4,$5,false) AS ok',[...args,job.job_id,token])).rows[0]);
-   outcomes.push(failed?.ok===true?'retry_or_dead_letter':'lease_lost');
-  }
+  },async()=>(await db.query('SELECT rticore_native_job_finish($1,$2,$3,$4,$5,false) AS ok',[...args,job.job_id,token])).rows[0]));
  }
  // Structured, bounded telemetry: no actor, tenant, credentials or raw SQL in logs.
  const counts=Object.fromEntries(['succeeded','retry_or_dead_letter','lease_lost'].map(status=>[status,outcomes.filter(x=>x===status).length]));
