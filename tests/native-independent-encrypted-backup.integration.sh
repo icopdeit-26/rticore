@@ -78,7 +78,7 @@ b="$(PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -Atq -v ON_ERROR_STOP=1
 printf '%s\n' 'Actual synthetic PostgreSQL backup and restore operator, separate clusters, TLS, wrong-key/nonempty rejection and representative parity PASS'
 
 # Exercise the actual recovery catalog query against both synthetic clusters.
-sequence_sql="$(node --input-type=module -e 'import {recoverySequenceCatalogSQL} from "./scripts/native-recovery-data-parity.mjs"; console.log(recoverySequenceCatalogSQL)')"
+sequence_sql="$(cat scripts/native-recovery-sequence-catalog.sql)"
 sequence_query="SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY sequencename COLLATE \"C\"),'[]'::jsonb) FROM ($sequence_sql) s"
 source_sequences="$(psql --no-password -X -Atq -v ON_ERROR_STOP=1 -d fixture_source -c "$sequence_query")"
 restore_sequences() {
