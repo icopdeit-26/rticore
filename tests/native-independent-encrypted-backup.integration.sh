@@ -26,6 +26,8 @@ psql --no-password -X -v ON_ERROR_STOP=1 <<'SQL'
 CREATE TABLE public.accounts(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tenant_id text NOT NULL, name text NOT NULL);
 CREATE TABLE public.entries(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, account_id bigint NOT NULL REFERENCES public.accounts(id), amount bigint NOT NULL CHECK(amount >= 0));
 CREATE INDEX entries_account_idx ON public.entries(account_id);
+CREATE ROLE fixture_reader NOLOGIN;
+GRANT SELECT (amount) ON public.entries TO fixture_reader;
 CREATE SEQUENCE public.fixture_owned_seq OWNED BY public.entries.amount;
 INSERT INTO public.accounts(tenant_id,name) VALUES ('tenant-a','Synthetic A'),('tenant-b','Synthetic B');
 INSERT INTO public.entries(account_id,amount) VALUES (1,100),(2,200);
@@ -51,6 +53,7 @@ if age -d -i "$tmp/wrong-identity" "$out/database.dump.age" >/dev/null 2>&1; the
 initdb -D "$tmp/restore-data" --username="$PGUSER" --pwfile="$tmp/password" --auth-local=trust --auth-host=scram-sha-256 >/dev/null
 pg_ctl -D "$tmp/restore-data" -l "$tmp/restore-server.log" -o "-p 55432 -h 127.0.0.2 -k $tmp -c ssl=on -c ssl_cert_file=$PGSSLROOTCERT -c ssl_key_file=$tmp/server.key" -w start >/dev/null
 PGHOST=127.0.0.2 PGPORT=55432 PGDATABASE=postgres createdb --no-password fixture_restore
+PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -v ON_ERROR_STOP=1 -d fixture_restore -c 'CREATE ROLE fixture_reader NOLOGIN' >/dev/null
 mkdir "$tmp/restore-evidence"
 export RTICORE_RESTORE_CONFIRM=independently_verified_empty_isolated_target RTICORE_RESTORE_EXPECTED_HOST=127.0.0.2 RTICORE_RESTORE_EXPECTED_DATABASE=fixture_restore
 export RTICORE_RESTORE_BACKUP_DIR="$out" RTICORE_RESTORE_EVIDENCE_DIR="$tmp/restore-evidence"
@@ -91,3 +94,17 @@ PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -v ON_ERROR_STOP=1 -d fixtur
 PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -v ON_ERROR_STOP=1 -d fixture_restore -c 'ALTER SEQUENCE public.fixture_owned_seq OWNED BY public.entries.amount' >/dev/null
 [[ "$source_sequences" == "$(restore_sequences)" ]] || { echo 'Reattached sequence ownership mismatch' >&2; exit 1; }
 printf '%s\n' 'Actual sequence ownership positive, detached and reattached parity PASS'
+
+# Column privileges must survive restore, not just relation-level ACLs.
+grants_sql="$(cat scripts/native-recovery-grants-catalog.sql)"
+grants_query="SELECT coalesce(jsonb_agg(to_jsonb(g) ORDER BY to_jsonb(g)::text COLLATE \"C\"),'[]'::jsonb) FROM ($grants_sql) g"
+source_grants="$(psql --no-password -X -Atq -v ON_ERROR_STOP=1 -d fixture_source -c "$grants_query")"
+restore_grants() {
+ PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -Atq -v ON_ERROR_STOP=1 -d fixture_restore -c "$grants_query"
+}
+[[ "$source_grants" == "$(restore_grants)" ]] || { echo 'Restored ACL mismatch' >&2; exit 1; }
+PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -v ON_ERROR_STOP=1 -d fixture_restore -c 'REVOKE SELECT (amount) ON public.entries FROM fixture_reader' >/dev/null
+[[ "$source_grants" != "$(restore_grants)" ]] || { echo 'Missing column privilege was not detected' >&2; exit 1; }
+PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -v ON_ERROR_STOP=1 -d fixture_restore -c 'GRANT SELECT (amount) ON public.entries TO fixture_reader' >/dev/null
+[[ "$source_grants" == "$(restore_grants)" ]] || { echo 'Reinstated column privilege mismatch' >&2; exit 1; }
+printf '%s\n' 'Actual relation and column ACL parity, missing grant and reinstatement PASS'
