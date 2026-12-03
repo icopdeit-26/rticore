@@ -12,6 +12,9 @@ export function recoveryDigestSQL(name){
  return `SELECT count(*)::text AS n,encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h COLLATE "C"),''),'UTF8')),'hex') AS digest
  FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') AS h FROM ${table} t) s`;
 }
+// Include sequence ownership, not just its numeric parameters. Detached serial
+// sequences otherwise look identical after restore.
+export const recoverySequenceCatalogSQL="SELECT s.schemaname,s.sequencename,s.data_type,s.start_value,s.min_value,s.max_value,s.increment_by,s.cycle,s.cache_size,s.last_value,\n (SELECT coalesce(jsonb_agg(jsonb_build_array(tn.nspname,t.relname,a.attname,d.deptype) ORDER BY tn.nspname COLLATE \"C\",t.relname COLLATE \"C\",a.attname COLLATE \"C\",d.deptype),'[]'::jsonb)\n FROM pg_class c JOIN pg_namespace sn ON sn.oid=c.relnamespace\n JOIN pg_depend d ON d.classid='pg_class'::regclass AND d.objid=c.oid AND d.objsubid=0 AND d.refclassid='pg_class'::regclass AND d.refobjsubid>0 AND d.deptype IN ('a','i')\n JOIN pg_class t ON t.oid=d.refobjid JOIN pg_namespace tn ON tn.oid=t.relnamespace\n JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=d.refobjsubid\n WHERE c.relkind='S' AND sn.nspname=s.schemaname AND c.relname=s.sequencename) AS owned_by\n FROM pg_sequences s WHERE s.schemaname='public'";
 // Exact public-catalog comparison only; not a full cluster/restore certification.
 const catalogQueries={
   "columns": "SELECT c.relname AS tbl,a.attname AS col,a.attnum AS ordinal,format_type(a.atttypid,a.atttypmod) AS typ,a.attnotnull AS required,a.attidentity AS identity,a.attgenerated AS generated,pg_get_expr(d.adbin,d.adrelid) AS def FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped",
@@ -19,7 +22,7 @@ const catalogQueries={
   "indexes": "SELECT tablename AS tbl,indexname AS name,indexdef AS def FROM pg_indexes WHERE schemaname='public'",
   "routines": "SELECT p.proname AS name,pg_get_function_identity_arguments(p.oid) AS args,pg_get_functiondef(p.oid) AS def FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind IN ('f','p','w')",
   "triggers": "SELECT c.relname AS tbl,t.tgname AS name,pg_get_triggerdef(t.oid,true) AS def,t.tgenabled AS enabled FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE c.relnamespace='public'::regnamespace AND NOT t.tgisinternal",
-  "sequences": "SELECT schemaname,sequencename,data_type,start_value,min_value,max_value,increment_by,cycle,cache_size,last_value FROM pg_sequences WHERE schemaname='public'",
+  "sequences": recoverySequenceCatalogSQL,
   "views": "SELECT schemaname,viewname,viewowner,definition FROM pg_views WHERE schemaname='public'",
   "policies": "SELECT schemaname,tablename,policyname,permissive,roles,cmd,qual,with_check FROM pg_policies WHERE schemaname='public'",
   "owners": "SELECT relname,relkind,pg_get_userbyid(relowner) AS owner,relrowsecurity,relforcerowsecurity FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p','v','m','S','f')",

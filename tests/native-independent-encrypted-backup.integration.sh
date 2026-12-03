@@ -26,6 +26,7 @@ psql --no-password -X -v ON_ERROR_STOP=1 <<'SQL'
 CREATE TABLE public.accounts(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tenant_id text NOT NULL, name text NOT NULL);
 CREATE TABLE public.entries(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, account_id bigint NOT NULL REFERENCES public.accounts(id), amount bigint NOT NULL CHECK(amount >= 0));
 CREATE INDEX entries_account_idx ON public.entries(account_id);
+CREATE SEQUENCE public.fixture_owned_seq OWNED BY public.entries.amount;
 INSERT INTO public.accounts(tenant_id,name) VALUES ('tenant-a','Synthetic A'),('tenant-b','Synthetic B');
 INSERT INTO public.entries(account_id,amount) VALUES (1,100),(2,200);
 ALTER TABLE public.accounts ENABLE ROW LEVEL SECURITY;
@@ -75,3 +76,18 @@ a="$(psql --no-password -X -Atq -v ON_ERROR_STOP=1 -d fixture_source -c "$query"
 b="$(PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -Atq -v ON_ERROR_STOP=1 -d fixture_restore -c "$query")"
 [[ "$a" == "$b" ]] || { echo 'Fixture restore mismatch' >&2; exit 1; }
 printf '%s\n' 'Actual synthetic PostgreSQL backup and restore operator, separate clusters, TLS, wrong-key/nonempty rejection and representative parity PASS'
+
+# Exercise the actual recovery catalog query against both synthetic clusters.
+sequence_sql="$(node --input-type=module -e 'import {recoverySequenceCatalogSQL} from "./scripts/native-recovery-data-parity.mjs"; console.log(recoverySequenceCatalogSQL)')"
+sequence_query="SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY sequencename COLLATE \"C\"),'[]'::jsonb) FROM ($sequence_sql) s"
+source_sequences="$(psql --no-password -X -Atq -v ON_ERROR_STOP=1 -d fixture_source -c "$sequence_query")"
+restore_sequences() {
+ PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -Atq -v ON_ERROR_STOP=1 -d fixture_restore -c "$sequence_query"
+}
+[[ "$source_sequences" == "$(restore_sequences)" ]] || { echo 'Sequence ownership parity mismatch' >&2; exit 1; }
+# Detach only the synthetic fixture sequence. Numeric sequence state is unchanged.
+PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -v ON_ERROR_STOP=1 -d fixture_restore -c 'ALTER SEQUENCE public.fixture_owned_seq OWNED BY NONE' >/dev/null
+[[ "$source_sequences" != "$(restore_sequences)" ]] || { echo 'Detached sequence ownership was not detected' >&2; exit 1; }
+PGHOST=127.0.0.2 PGPORT=55432 psql --no-password -X -v ON_ERROR_STOP=1 -d fixture_restore -c 'ALTER SEQUENCE public.fixture_owned_seq OWNED BY public.entries.amount' >/dev/null
+[[ "$source_sequences" == "$(restore_sequences)" ]] || { echo 'Reattached sequence ownership mismatch' >&2; exit 1; }
+printf '%s\n' 'Actual sequence ownership positive, detached and reattached parity PASS'
