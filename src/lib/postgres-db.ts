@@ -86,7 +86,9 @@ async function createExecutor(): Promise<QueryExecutor> {
       query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
       connect(): Promise<{query: PgPool['query']; release(error?: Error):void}>;
     };
-    const pgMod = (await import(/* webpackIgnore: true */ 'pg' as string)) as {
+    // A literal require lets Next.js trace the native PostgreSQL driver into standalone output.
+    // Keep the package server-external and load only on the PostgreSQL execution path.
+    const pgMod = require('pg') as {
       Pool: new (opts: { connectionString: string; ssl?: { rejectUnauthorized: boolean }; connectionTimeoutMillis?: number; max?: number }) => PgPool;
     };
     const pool = new pgMod.Pool({ connectionString: pgUrl, ...(hostinger ? {ssl: {rejectUnauthorized:true}, connectionTimeoutMillis:10000, max:5} : {}) });
