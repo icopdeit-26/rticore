@@ -363,3 +363,23 @@ test('Finance outbox register rejects inconsistent scope and never leaks unliste
  const bounded=await fixture('finance-docking-bridge',{rows:Array.from({length:201},(_,i)=>({...row,id:'event-'+i}))}).run();
  assert.equal(bounded.status,200);assert.equal(bounded.body.events.length,200);assert.equal(bounded.body.truncated,true);
 });
+
+test('Finance docking rejects malformed identity, event type and digest before SQL',async()=>{
+ const code=ts.transpileModule(fs.readFileSync('src/lib/finance-docking-bridge.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const exp={};
+ vm.runInNewContext(code,{exports:exp,crypto:require('node:crypto').webcrypto,TextEncoder,require:n=>{if(n==='./sales-workflow')return {TENANT:'test'};throw Error(n);}});
+ let calls=0;
+ const db={prepare:()=>{calls++;return {bind:(...args)=>args};}};
+ const base={legalEntityId:'entity-a',eventType:'contract.approved',sourceDocumentId:'contract-a',idempotencyKey:'test-key-123',payload:{amount:100}};
+ for(const key of ['legalEntityId','sourceDocumentId'])for(const value of [null,undefined,123,{},'',' entity','foreign/entity','x'.repeat(101)])await assert.rejects(exp.buildFinanceOutboxStatement(db,{...base,[key]:value}),/INVALID finance event scope or source/);
+ for(const eventType of ['unknown','constructor','__proto__',null,1])await assert.rejects(exp.buildFinanceOutboxStatement(db,{...base,eventType}),/INVALID finance event type/);
+ for(const idempotencyKey of [null,123,{},'short',' test-key-123','x'.repeat(161)])await assert.rejects(exp.buildFinanceOutboxStatement(db,{...base,idempotencyKey}),/INVALID finance idempotency key/);
+ assert.equal(calls,0);
+ const result=await exp.buildFinanceOutboxStatement(db,base);
+ assert.equal(calls,1);
+ const json=result.stmt[7],digest=result.stmt[8];
+ assert.equal(await exp.verifyFinancePayload(json,digest),true);
+ for(const invalid of [null,123,{},[digest],{toString:()=>digest}])assert.equal(await exp.verifyFinancePayload(json,invalid),false);
+ assert.equal(await exp.verifyFinancePayload({toString:()=>json},digest),false);
+ assert.equal(await exp.verifyFinancePayload('{"amount":101}',digest),false);
+});

@@ -19,6 +19,9 @@ export type DockingEventType =
   | 'flexguard.credit_purchased'
   | 'flexguard.credit_consumed';
 
+const dockingEventTypes: ReadonlySet<string> = new Set<DockingEventType>(['contract.approved','project.milestone_accepted','timesheet.approved','purchase_order.approved','vendor_invoice.approved','customer_invoice.approved','customer.payment_received','flexguard.credit_purchased','flexguard.credit_consumed']);
+const validDockingId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
+
 /** Hash exactly the persisted UTF-8 JSON, consistently across Node and Workers. */
 export async function financePayloadSha256(payloadJson: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(payloadJson));
@@ -26,7 +29,7 @@ export async function financePayloadSha256(payloadJson: string): Promise<string>
 }
 
 export async function verifyFinancePayload(payloadJson: string, digest: string): Promise<boolean> {
-  if (!/^[a-f0-9]{64}$/.test(digest)) return false;
+  if (typeof payloadJson !== 'string' || typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return false;
   try { const value = JSON.parse(payloadJson); if (!value || typeof value !== 'object' || Array.isArray(value)) return false; } catch { return false; }
   return (await financePayloadSha256(payloadJson)) === digest;
 }
@@ -41,7 +44,9 @@ export async function buildFinanceOutboxStatement(
     payload: Record<string, unknown>;
   },
 ): Promise<{ eventId: string; stmt: D1Prepared }> {
-  if (params.idempotencyKey.length < 8 || params.idempotencyKey.length > 160 || params.idempotencyKey.trim() !== params.idempotencyKey) throw new Error('INVALID finance idempotency key');
+  if (!validDockingId(params.legalEntityId) || !validDockingId(params.sourceDocumentId)) throw new Error('INVALID finance event scope or source');
+  if (!dockingEventTypes.has(params.eventType)) throw new Error('INVALID finance event type');
+  if (typeof params.idempotencyKey !== 'string' || params.idempotencyKey.length < 8 || params.idempotencyKey.length > 160 || params.idempotencyKey.trim() !== params.idempotencyKey) throw new Error('INVALID finance idempotency key');
   const eventId = crypto.randomUUID();
   const payloadJson = JSON.stringify(params.payload);
   if (typeof payloadJson !== 'string') throw new Error('INVALID finance payload');
