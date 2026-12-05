@@ -61,17 +61,18 @@ export async function POST(req:Request){
   }
   if(action==='review'||action==='post'){
    erpAssert(erpId(v.id)&&Number.isSafeInteger(v.version),'ID dan versi jurnal wajib');
-   const row=await db.prepare('SELECT id,legal_entity_id,created_by,reviewed_by,status,version FROM rticore_gl_journals WHERE tenant_id=? AND id=?').bind(TENANT,v.id as string).first<{legal_entity_id:string;created_by:string;reviewed_by:string|null;status:string;version:number}>();
+   const row=await db.prepare('SELECT id,legal_entity_id,created_by,reviewed_by,status,version,source_type FROM rticore_gl_journals WHERE tenant_id=? AND id=?').bind(TENANT,v.id as string).first<{legal_entity_id:string;created_by:string;reviewed_by:string|null;status:string;version:number;source_type:string}>();
    erpAssert(row,'Jurnal tidak ditemukan',404);await erpGrant(a.identity,'finance_gl',row.legal_entity_id);
+   erpAssert(row.source_type!=='camsrti','Gunakan CAMS Inbox untuk persetujuan dan posting jurnal CAMS',403);
    erpAssert(row.version===v.version,'Versi jurnal telah berubah',409);
    if(action==='review'){
     erpAssert(role==='approver','Persetujuan jurnal hanya Approver',403);
     erpAssert(row.status==='draft'&&row.created_by.toLowerCase()!==email,'Maker dilarang mengesahkan jurnal sendiri',403);
     erpAssert(typeof v.approve==='boolean'&&erpText(v.notes,12,800),'Keputusan dan catatan wajib');
-    await erpAtom(a.identity,"EXISTS(SELECT 1 FROM rticore_gl_journals WHERE tenant_id=? AND id=? AND status='draft' AND version=? AND lower(created_by)!=?)",[TENANT,v.id as string,v.version as number,email],[db.prepare('UPDATE rticore_gl_journals SET status=?,version=version+1,reviewed_by=?,review_notes=?,reviewed_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND id=?').bind(v.approve?'approved':'rejected',email,v.notes as string,TENANT,v.id as string)],'gl',v.id as string,'JOURNAL_REVIEW',{approved:v.approve});
+    await erpAtom(a.identity,"EXISTS(SELECT 1 FROM rticore_gl_journals WHERE tenant_id=? AND legal_entity_id=? AND id=? AND source_type!='camsrti' AND status='draft' AND version=? AND lower(created_by)!=?)",[TENANT,row.legal_entity_id,v.id as string,v.version as number,email],[db.prepare("UPDATE rticore_gl_journals SET status=?,version=version+1,reviewed_by=?,review_notes=?,reviewed_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND legal_entity_id=? AND id=? AND source_type!='camsrti' AND status='draft' AND version=?").bind(v.approve?'approved':'rejected',email,v.notes as string,TENANT,row.legal_entity_id,v.id as string,v.version as number)],'gl',v.id as string,'JOURNAL_REVIEW',{approved:v.approve});
    }else{
     erpAssert(role==='finance'&&row.status==='approved'&&!!row.reviewed_by&&row.reviewed_by.toLowerCase()!==email,'Hanya Finance dapat posting jurnal yang disetujui secara independen',403);
-    await erpAtom(a.identity,"EXISTS(SELECT 1 FROM rticore_gl_journals WHERE tenant_id=? AND id=? AND status='approved' AND version=?)",[TENANT,v.id as string,v.version as number],[db.prepare("UPDATE rticore_gl_journals SET status='posted',version=version+1,posted_by=?,posted_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND id=?").bind(email,TENANT,v.id as string)],'gl',v.id as string,'JOURNAL_POST',{version:v.version});
+    await erpAtom(a.identity,"EXISTS(SELECT 1 FROM rticore_gl_journals WHERE tenant_id=? AND legal_entity_id=? AND id=? AND source_type!='camsrti' AND status='approved' AND version=?)",[TENANT,row.legal_entity_id,v.id as string,v.version as number],[db.prepare("UPDATE rticore_gl_journals SET status='posted',version=version+1,posted_by=?,posted_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND legal_entity_id=? AND id=? AND source_type!='camsrti' AND status='approved' AND version=?").bind(email,TENANT,row.legal_entity_id,v.id as string,v.version as number)],'gl',v.id as string,'JOURNAL_POST',{version:v.version});
    }
    return erpReply({success:true});
   }
