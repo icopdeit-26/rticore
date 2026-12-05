@@ -23,7 +23,14 @@ const nextConfig = {
     workerThreads: false,
     staticGenerationMaxConcurrency: 1,
   },
-  serverExternalPackages: ['unpdf'],
+  serverExternalPackages: ['unpdf', 'pg'],
+  // Native PostgreSQL is shared by IAM and all database-backed server routes.
+  // Explicitly retain the locked driver and its runtime dependencies in traced deployments.
+  outputFileTracingIncludes: {
+    '/*': ['pg','pg-connection-string','pg-pool','pg-protocol','pg-types','pg-int8',
+      'postgres-array','postgres-bytea','postgres-date','postgres-interval','xtend','pgpass','split2']
+      .map(name => `./node_modules/${name}/**/*`),
+  },
   webpack: (config, { isServer }) => {
     // Explicit absolute alias matches tsconfig; preserve Next's built-in aliases.
     config.resolve.alias = { ...config.resolve.alias, '@': sourceRoot };
