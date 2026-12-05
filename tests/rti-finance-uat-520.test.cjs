@@ -2352,7 +2352,7 @@ test('Period reopen: scoped CFO can reopen once, wrong entity and controller can
   await expect(h.call('finance','POST','approver',{...request,legal_entity_id:legal2}),403);
   assert.deepEqual(read(),before);
   await expect(h.call('finance','POST','approver',request),200);
-  assert.deepEqual(read(),{close_stage:'soft_close',reopen_count:1,controller_reviewed_by:null,cfo_approved_by:null});
+  assert.deepEqual({...read()},{close_stage:'soft_close',reopen_count:1,controller_reviewed_by:null,cfo_approved_by:null});
   await expect(h.call('finance','POST','approver',request),409);
   assert.equal(read().reopen_count,1);
  }finally{h.close()}
