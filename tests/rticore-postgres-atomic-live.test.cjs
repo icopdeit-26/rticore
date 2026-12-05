@@ -123,3 +123,50 @@ test('atomic and personal report batches discard uncertain connections without r
   }
  }
 });
+
+test('actual PostgreSQL: personal report authorization, version conflict, audit rollback and pool reset',async()=>{
+ assert.equal(process.env.CI,'true');
+ const url=process.env.RTICORE_ATOMIC_TEST_URL;
+ assert.equal(url,'postgresql://rticore_ci:rticore_ci_only@127.0.0.1:5432/rticore_atomic_ci');
+ const {createHash,randomBytes}=require('node:crypto');
+ const {executePersonalReport}=await import('../src/lib/postgres-report-scope.ts');
+ const schema='report_'+randomBytes(8).toString('hex');
+ const root=new Pool({connectionString:url,max:1});let pool;
+ try{
+  await root.query('CREATE SCHEMA '+schema);
+  pool=new Pool({connectionString:url,max:1,options:'-c search_path='+schema});
+  await pool.query(`CREATE TABLE rticore_iam_sessions(token_hash text PRIMARY KEY,email text,expires_at timestamptz,last_seen timestamptz);
+ CREATE TABLE rticore_members(email text PRIMARY KEY,active int,role text);
+ CREATE TABLE rticore_iam_credentials(email text PRIMARY KEY,enrolled_at timestamptz,password_hash text,totp_cipher text,invite_hash text,invite_expires timestamptz);
+ CREATE TABLE rticore_report_definitions(id text PRIMARY KEY,tenant_id text,title text,owner_email text,definition_json text,version int,updated_at timestamptz DEFAULT now());
+ CREATE TABLE rticore_operations_events(id text PRIMARY KEY,tenant_id text,area text,entity_id text,action text,actor_email text,snapshot_json text CHECK(snapshot_json <> 'reject-fixture'));`);
+  const email='qa@example.invalid',token=randomBytes(32).toString('base64url');
+  await pool.query("INSERT INTO rticore_iam_sessions VALUES($1,$2,now()+interval '1 hour',now())",[createHash('sha256').update(token).digest('hex'),email]);
+  await pool.query("INSERT INTO rticore_members VALUES($1,1,'admin')",[email]);
+  await pool.query("INSERT INTO rticore_iam_credentials VALUES($1,now(),'synthetic-hash','synthetic-cipher',NULL,NULL)",[email]);
+  const scope={sessionToken:token,tenant:'defendit360',email,assignedRole:'admin'};
+  const save={kind:'save',id:'report-fixture',title:'Original',definition:'{}',version:0,auditSnapshot:'created'};
+  const list=()=>executePersonalReport(pool,scope,{kind:'list'});
+  const auditCount=async()=>(await pool.query('SELECT count(*)::int AS n FROM rticore_operations_events')).rows[0].n;
+  const reset=async()=>assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity,nullif(current_setting('rticore.report_owner_email',true),'') AS owner")).rows,[{tenant:null,entity:null,owner:null}]);
+  await assert.rejects(executePersonalReport(pool,scope,{...save,auditSnapshot:'reject-fixture'}),e=>e.code==='23514');
+  assert.equal((await list()).rows.length,0);assert.equal(await auditCount(),0);await reset();
+  await executePersonalReport(pool,scope,save);
+  assert.equal(await auditCount(),1);await reset();
+  await pool.query("INSERT INTO rticore_report_definitions(id,tenant_id,title,owner_email,definition_json,version) VALUES('other','defendit360','Other','other@example.invalid','{}',1),('foreign','foreign','Foreign',$1,'{}',1)",[email]);
+  assert.deepEqual((await list()).rows.map(x=>x.id),[save.id]);
+  await assert.rejects(executePersonalReport(pool,scope,{...save,version:1,title:'Rejected update',auditSnapshot:'reject-fixture'}),e=>e.code==='23514');
+  assert.deepEqual((await list()).rows.map(x=>[x.title,x.version]),[['Original',1]]);assert.equal(await auditCount(),1);await reset();
+  await executePersonalReport(pool,scope,{...save,version:1,title:'Updated',auditSnapshot:'updated'});
+  await assert.rejects(executePersonalReport(pool,scope,{...save,version:1,title:'Stale'}),/REPORT_WRITE_CONFLICT/);
+  for(const id of ['other','foreign'])await assert.rejects(executePersonalReport(pool,scope,{...save,id,version:1}),/REPORT_WRITE_CONFLICT/);
+  for(const override of [{email:'other@example.invalid'},{assignedRole:'sales'},{sessionToken:randomBytes(32).toString('base64url')}])await assert.rejects(executePersonalReport(pool,{...scope,...override},{kind:'list'}),/REPORT_SCOPE_DENIED/);
+  assert.deepEqual((await list()).rows.map(x=>[x.title,x.version]),[['Updated',2]]);
+  assert.equal(await auditCount(),2);await reset();
+  for(const key of ['rticore.tenant_id','rticore.legal_entity_id','rticore.report_owner_email']){
+   await pool.query("SELECT set_config($1,'contaminated',false)",[key]);
+   await assert.rejects(list(),/REPORT_SCOPE_POOL_CONTAMINATED/);
+   await reset();
+  }
+ }finally{await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();}
+});
