@@ -1024,7 +1024,7 @@ export async function POST(req: Request) {
       if (post) writes.push(
         operationEvent(db, 'rti_finance', j.id, 'JOURNAL_APPROVED', email, { amount_cents: j.debit_cents }),
         db.prepare("UPDATE rticore_gl_journals SET status='posted', version=version+1, posted_by=?, posted_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND legal_entity_id=? AND id=?").bind(email,TENANT,legalEntityId,j.id),
-        db.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage='posted', posted_by=?, posted_at=CURRENT_TIMESTAMP, version=version+1 WHERE tenant_id=? AND legal_entity_id=? AND journal_id=? AND lifecycle_stage='approved' AND version=?").bind(email,TENANT,legalEntityId,j.id,workflow.version+1),
+        db.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage='posted', posted_by=?, posted_at=CURRENT_TIMESTAMP, version=version+1 WHERE tenant_id=? AND legal_entity_id=? AND journal_id=? AND lifecycle_stage='approved' AND version=?").bind(email,TENANT,legalEntityId,j.id,Number(workflow.version)+1),
       );
       await erpAtom(a.identity,
         "EXISTS(SELECT 1 FROM rticore_gl_journals j JOIN rticore_gl_periods p ON p.tenant_id=j.tenant_id AND p.id=j.period_id AND p.legal_entity_id=j.legal_entity_id WHERE j.tenant_id=? AND j.legal_entity_id=? AND j.id=? AND j.status='draft' AND j.source_type!='camsrti' AND j.version=? AND p.status='open' AND NOT EXISTS(SELECT 1 FROM rticore_finance_period_controls c WHERE c.tenant_id=p.tenant_id AND c.period_id=p.id AND c.close_stage!='open') AND EXISTS(SELECT 1 FROM rticore_finance_journal_workflows w WHERE w.tenant_id=j.tenant_id AND w.legal_entity_id=j.legal_entity_id AND w.journal_id=j.id AND w.lifecycle_stage=? AND w.version=?))",
