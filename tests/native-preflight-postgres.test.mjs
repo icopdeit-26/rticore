@@ -50,6 +50,20 @@ test('native preflight requires migrations 0074–0076 guards and two enrolled a
   await assert.rejects(checkNativeCompletion(client),/definition mismatch/);
   await client.query('ROLLBACK TO SAVEPOINT pricing_probe');
   assert.equal((await checkNativeCompletion(client)).applied_ledger_verified,false);
+  // Native 0056 cannot be certified merely because the legacy function exists.
+  await client.query('SAVEPOINT finance_review_metadata_probe');
+  await client.query('ALTER FUNCTION public.rticore_fin_role_review_fn() RESET search_path');
+  await assert.rejects(checkNativeCompletion(client),/definition mismatch/);
+  await client.query('ROLLBACK TO SAVEPOINT finance_review_metadata_probe');
+  await client.query('SAVEPOINT finance_review_trigger_probe');
+  await client.query('ALTER TABLE public.rticore_finance_role_assignments DISABLE TRIGGER rticore_fin_role_review');
+  await assert.rejects(checkNativeCompletion(client),/Finance role review trigger binding incomplete|object inventory incomplete/);
+  await client.query('ROLLBACK TO SAVEPOINT finance_review_trigger_probe');
+  await client.query('SAVEPOINT finance_review_body_probe');
+  await client.query("CREATE OR REPLACE FUNCTION public.rticore_fin_role_review_fn() RETURNS trigger LANGUAGE plpgsql SET search_path TO public, pg_catalog AS $ BEGIN RETURN NEW; END $");
+  await assert.rejects(checkNativeCompletion(client),/definition mismatch/);
+  await client.query('ROLLBACK TO SAVEPOINT finance_review_body_probe');
+  assert.equal((await checkNativeCompletion(client)).applied_ledger_verified,false);
   // Synthetic enrollment rows test the SQL inventory only, not actual TOTP authentication.
   assert.equal((await client.query('SELECT count(*)::int AS n FROM public.rticore_iam_credentials')).rows[0].n,0);
   await assert.rejects(assertNativeMfaEnrollment(client),/Two independently enrolled administrators/);
