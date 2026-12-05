@@ -2381,8 +2381,8 @@ export async function POST(req: Request) {
 
     if (action === 'reopen_closed_period') {
       erpAssert(
-        ['cfo', 'financial_controller'].includes(financeRole),
-        'Reopening periode yang sudah ditutup hanya diizinkan untuk CFO atau Financial Controller',
+        financeRole === 'cfo',
+        'Reopening periode yang sudah ditutup hanya diizinkan untuk CFO',
         403,
       );
       erpAssert(
@@ -2390,11 +2390,10 @@ export async function POST(req: Request) {
         'Reopening periode wajib menyertakan alasan perubahan minimal 15 karakter',
       );
       const curr = await db
-        .prepare('SELECT period_id, close_stage, reopen_count FROM rticore_finance_period_controls WHERE tenant_id=? AND period_id=?')
-        .bind(TENANT, v.period_id as string)
+        .prepare('SELECT period_id, close_stage, reopen_count FROM rticore_finance_period_controls WHERE tenant_id=? AND legal_entity_id=? AND period_id=?')
+        .bind(TENANT, legalEntityId, v.period_id as string)
         .first<{ period_id: string; close_stage: string; reopen_count: number }>();
       erpAssert(curr, 'Kontrol periode tidak ditemukan', 404);
-      erpAssert(financeRole==='cfo','Reopen hanya CFO',403);
       erpAssert(['approved','hard_close'].includes(curr.close_stage),'Periode belum ditutup',409);
 
       await erpAtom(
@@ -2404,9 +2403,9 @@ export async function POST(req: Request) {
         [
           db
             .prepare(
-              "UPDATE rticore_finance_period_controls SET close_stage='soft_close', controller_reviewed_by=NULL, cfo_approved_by=NULL, completed_tasks_count=0, checklist_json='[]', reopen_count=reopen_count+1, last_reopen_reason=?, last_reopened_by=?, updated_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND period_id=?",
+              "UPDATE rticore_finance_period_controls SET close_stage='soft_close', controller_reviewed_by=NULL, cfo_approved_by=NULL, completed_tasks_count=0, checklist_json='[]', reopen_count=reopen_count+1, last_reopen_reason=?, last_reopened_by=?, updated_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND legal_entity_id=? AND period_id=? AND close_stage=? AND reopen_count=?",
             )
-            .bind(String(v.reopen_reason).trim(), email, TENANT, curr.period_id),
+            .bind(String(v.reopen_reason).trim(), email, TENANT, legalEntityId, curr.period_id, curr.close_stage, curr.reopen_count),
         ],
         'rti_finance',
         curr.period_id,
