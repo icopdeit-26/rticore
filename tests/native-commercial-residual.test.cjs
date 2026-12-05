@@ -351,3 +351,15 @@ test('native PSA denies role preview and requires legal entity Finance scope bef
  assert.equal((await exp.GET(req)).status,200);assert.match(queries[0].sql,/fa.legal_entity_id=ps.legal_entity_id/);assert.match(queries[0].sql,/rticore_fg_actor_role/);
  assert.equal((await exp.POST(req)).status,403);assert.match(queries.at(-1).sql,/fa.can_approve=1/);
 });
+
+test('Finance outbox register rejects inconsistent scope and never leaks unlisted columns',async()=>{
+ const row={scope_id:'entity-a',id:'event-a',event_type:'INVOICE',status:'pending',digest_valid:true,payload_json:'private-fixture',raw_error:'private-fixture',customer_email:'private@example.invalid'};
+ const response=await fixture('finance-docking-bridge',{rows:[row]}).run();
+ assert.equal(response.status,200);assert.equal(response.body.events.length,1);
+ for(const key of ['scope_id','payload_json','raw_error','customer_email'])assert.equal(Object.hasOwn(response.body.events[0],key),false,key);
+ for(const rows of [[{...row,scope_id:'entity-b'}],[{...row,id:undefined}],[row,row],[row,{scope_id:'entity-a',id:null}],Array.from({length:202},(_,i)=>({...row,id:'event-'+i}))]){
+  assert.equal((await fixture('finance-docking-bridge',{rows}).run()).status,503);
+ }
+ const bounded=await fixture('finance-docking-bridge',{rows:Array.from({length:201},(_,i)=>({...row,id:'event-'+i}))}).run();
+ assert.equal(bounded.status,200);assert.equal(bounded.body.events.length,200);assert.equal(bounded.body.truncated,true);
+});
