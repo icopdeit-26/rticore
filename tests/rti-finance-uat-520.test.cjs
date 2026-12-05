@@ -2336,3 +2336,24 @@ test('Domain 15 (20 UAT Scenarios): Read-Only AI Financial Intelligence, Natural
     h.close();
   }
 });
+
+test('Period reopen: scoped CFO can reopen once, wrong entity and controller cannot mutate',async()=>{
+ const h=fixture();
+ try{
+  await setupFinanceEnvironment(h);
+  const periodId=(await expect(h.call('erp/ledger','POST','finance',{action:'period',legal_entity_id:legal,period:'2026-12'}),201)).body.id;
+  const codes=h.load('src/lib/rti-finance-core.ts').FINANCIAL_CLOSING_17_CHECKLIST.map(x=>x.code);
+  const base={action:'update_closing_cockpit',legal_entity_id:legal,period_id:periodId,period_code:'2026-12',completed_tasks_count:17,completed_task_codes:codes};
+  for(const [role,close_stage] of [['finance','soft_close'],['finance','under_review'],['approver','approved'],['approver','hard_close']])await expect(h.call('finance','POST',role,{...base,close_stage}),200);
+  const request={action:'reopen_closed_period',legal_entity_id:legal,period_id:periodId,reopen_reason:'Independent audit correction with approved evidence'};
+  const read=()=>h.sql.prepare('SELECT close_stage,reopen_count,controller_reviewed_by,cfo_approved_by FROM rticore_finance_period_controls WHERE tenant_id=? AND legal_entity_id=? AND period_id=?').get(tenant,legal,periodId);
+  const before=read();
+  await expect(h.call('finance','POST','finance',request),403);
+  await expect(h.call('finance','POST','approver',{...request,legal_entity_id:legal2}),403);
+  assert.deepEqual(read(),before);
+  await expect(h.call('finance','POST','approver',request),200);
+  assert.deepEqual(read(),{close_stage:'soft_close',reopen_count:1,controller_reviewed_by:null,cfo_approved_by:null});
+  await expect(h.call('finance','POST','approver',request),409);
+  assert.equal(read().reopen_count,1);
+ }finally{h.close()}
+});
