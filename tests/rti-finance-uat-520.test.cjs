@@ -513,6 +513,21 @@ test('Domain 02 (55 UAT Scenarios): General Ledger, 10 COA Classes, 16 Journal T
       journal_id:firstJournalId, review_notes:'Cross entity approval attempt denied',post_immediately:true,
     }),403);
 
+    // A rejected workflow must not be approved or posted through the Finance route.
+    const rejectedId = h.sql.prepare("SELECT id FROM rticore_gl_journals WHERE tenant_id=? AND legal_entity_id=? AND source_key='jt-sales-1'").get('defendit360',legal).id;
+    h.sql.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage='rejected' WHERE journal_id=?").run(rejectedId);
+    await expect(h.call('finance','POST','approver',{
+      action:'approve_and_post_journal',legal_entity_id:legal,journal_id:rejectedId,
+      review_notes:'Rejected workflow must not post',post_immediately:true,
+    }),409);
+    assert.equal(h.sql.prepare('SELECT status FROM rticore_gl_journals WHERE id=?').get(rejectedId).status,'draft');
+    assert.equal(h.sql.prepare('SELECT lifecycle_stage FROM rticore_finance_journal_workflows WHERE journal_id=?').get(rejectedId).lifecycle_stage,'rejected');
+    await expect(h.call('finance','POST','approver',{
+      action:'approve_and_post_journal',legal_entity_id:legal,journal_id:firstJournalId,
+      review_notes:'Invalid posting flag must fail',post_immediately:'true',
+    }),422);
+    assert.equal(h.sql.prepare('SELECT status FROM rticore_gl_journals WHERE id=?').get(firstJournalId).status,'draft');
+
     // Independent Approver approves and posts
     await expect(
       h.call('finance', 'POST', 'approver', {
