@@ -61,6 +61,27 @@ test('WP6 GL double entry: denied draft, balanced approval, one immutable postin
   assert.equal(h.sql.prepare('SELECT sum(debit_cents) d,sum(credit_cents) c FROM rticore_gl_lines WHERE journal_id=?').get(id).d,20000000);
  }finally{h.close();}
 });
+test('WP6 GL generic route cannot review or post CAMS journals',async()=>{
+ const h=fixture(45);try{
+  await org(h);grant(h,users.finance,'finance_gl');grant(h,users.approver,'finance_gl');
+  const a=(await expect(h.call('erp/ledger','POST','finance',{action:'account',legal_entity_id:legal,code:'1101',name:'CAMS Cash Account',category:'asset'}),201)).body.id;
+  const b=(await expect(h.call('erp/ledger','POST','finance',{action:'account',legal_entity_id:legal,code:'4101',name:'CAMS Revenue Account',category:'revenue'}),201)).body.id;
+  const period=(await expect(h.call('erp/ledger','POST','finance',{action:'period',legal_entity_id:legal,period:'2026-10'}),201)).body.id;
+  const id='cams-journal-guard-test';
+  h.sql.prepare("INSERT INTO rticore_gl_journals(id,tenant_id,legal_entity_id,period_id,source_type,source_key,memo,created_by) VALUES(?,?,?,?,?,?,?,?)").run(id,tenant,legal,period,'camsrti','cams-source-guard','Synthetic CAMS receiver journal','cams-service@synthetic.invalid');
+  const insert=h.sql.prepare("INSERT INTO rticore_gl_lines(id,tenant_id,journal_id,account_id,debit_cents,credit_cents) VALUES(?,?,?,?,?,?)");
+  insert.run(id+'-d',tenant,id,a,100,0);insert.run(id+'-c',tenant,id,b,0,100);
+  const state=()=>({...h.sql.prepare('SELECT status,version,reviewed_by,posted_by FROM rticore_gl_journals WHERE id=?').get(id)});
+  const draft=state();
+  for(const approve of [true,false])await expect(h.call('erp/ledger','POST','approver',{action:'review',id,version:1,approve,notes:'Generic review must not change CAMS journal'}),403);
+  assert.deepEqual(state(),draft);
+  // Model a historical independently reviewed CAMS row, not a production action.
+  h.sql.prepare("UPDATE rticore_gl_journals SET status='approved',version=version+1,reviewed_by=?,review_notes=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").run(users.approver,'Synthetic historical independent review',id);
+  const approved=state();
+  await expect(h.call('erp/ledger','POST','finance',{action:'post',id,version:2}),403);
+  assert.deepEqual(state(),approved);
+ }finally{h.close();}
+});
 test('WP7 P2P canonical offer -> approved PO -> independent receipt -> matched supplier invoice',async()=>{
  const h=await won(fixture(45));try{
   await org(h);await scope(h,'opportunity','opp-qa');
