@@ -1048,6 +1048,7 @@ export async function POST(req: Request) {
           erpText(v.rticore_endpoint, 5, 240),
         'Konfigurasi Docking tidak valid',
       );
+      erpAssert(v.id === undefined || erpId(v.id), 'ID koneksi Docking tidak valid', 422);
       const id = erpId(v.id) ? (v.id as string) : crypto.randomUUID();
       erpAssert(erpText(v.webhook_secret, 32, 512), 'Webhook secret wajib minimal 32 karakter', 422);
       const secretHash = await sha256Hex(v.webhook_secret as string);
@@ -1056,12 +1057,12 @@ export async function POST(req: Request) {
       );
       await erpAtom(
         a.identity,
-        '1=1',
-        [],
+        'NOT EXISTS(SELECT 1 FROM rticore_finance_docking_connections WHERE id=? AND tenant_id<>?)',
+        [id, TENANT],
         [
           db
             .prepare(
-              'INSERT INTO rticore_finance_docking_connections(id,tenant_id,operating_mode,connection_status,rticore_endpoint,auth_protocol,webhook_secret_sha256,subscribed_events_json,last_health_check_at,last_health_status,configured_by) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?) ON CONFLICT(id) DO UPDATE SET operating_mode=excluded.operating_mode, connection_status=excluded.connection_status, rticore_endpoint=excluded.rticore_endpoint, subscribed_events_json=excluded.subscribed_events_json, last_health_check_at=CURRENT_TIMESTAMP, version=rticore_finance_docking_connections.version+1, updated_at=CURRENT_TIMESTAMP',
+              'INSERT INTO rticore_finance_docking_connections(id,tenant_id,operating_mode,connection_status,rticore_endpoint,auth_protocol,webhook_secret_sha256,subscribed_events_json,last_health_check_at,last_health_status,configured_by) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?) ON CONFLICT(id) DO UPDATE SET operating_mode=excluded.operating_mode, connection_status=excluded.connection_status, rticore_endpoint=excluded.rticore_endpoint, subscribed_events_json=excluded.subscribed_events_json, last_health_check_at=CURRENT_TIMESTAMP, version=rticore_finance_docking_connections.version+1, updated_at=CURRENT_TIMESTAMP WHERE rticore_finance_docking_connections.tenant_id=excluded.tenant_id',
             )
             .bind(
               id,
