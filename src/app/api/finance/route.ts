@@ -997,6 +997,13 @@ export async function POST(req: Request) {
       erpAssert(j.status === 'draft', 'Jurnal sudah diproses', 409);
       erpAssert(j.source_type !== 'camsrti', 'Use scoped CAMS Inbox independent approval', 403);
 
+      const workflow = await db
+        .prepare("SELECT lifecycle_stage,version FROM rticore_finance_journal_workflows WHERE tenant_id=? AND legal_entity_id=? AND journal_id=?")
+        .bind(TENANT, legalEntityId, j.id)
+        .first<{ lifecycle_stage: string; version: number }>();
+      erpAssert(workflow && ['draft','submitted'].includes(workflow.lifecycle_stage),
+        'Finance journal workflow missing or inconsistent', 409);
+
       const authCheck = validateFinanceApprovalAuthority({
         makerEmail: j.created_by,
         approverEmail: email,
@@ -1014,17 +1021,17 @@ export async function POST(req: Request) {
       const writes = [
         db.prepare("UPDATE rticore_gl_journals SET status='approved', version=version+1, reviewed_by=?, review_notes=?, reviewed_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND legal_entity_id=? AND id=?")
           .bind(email, v.review_notes as string, TENANT, legalEntityId, j.id),
-        db.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage='approved', checked_by=?, checked_at=CURRENT_TIMESTAMP, approved_by=?, approved_at=CURRENT_TIMESTAMP, version=version+1 WHERE tenant_id=? AND journal_id=?")
-          .bind(email, email, TENANT, j.id),
+        db.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage='approved', checked_by=?, checked_at=CURRENT_TIMESTAMP, approved_by=?, approved_at=CURRENT_TIMESTAMP, version=version+1 WHERE tenant_id=? AND legal_entity_id=? AND journal_id=? AND lifecycle_stage=? AND version=?")
+          .bind(email, email, TENANT, legalEntityId, j.id, workflow.lifecycle_stage, workflow.version),
       ];
       if (post) writes.push(
         operationEvent(db, 'rti_finance', j.id, 'JOURNAL_APPROVED', email, { amount_cents: j.debit_cents }),
         db.prepare("UPDATE rticore_gl_journals SET status='posted', version=version+1, posted_by=?, posted_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND legal_entity_id=? AND id=?").bind(email,TENANT,legalEntityId,j.id),
-        db.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage='posted', posted_by=?, posted_at=CURRENT_TIMESTAMP, version=version+1 WHERE tenant_id=? AND journal_id=?").bind(email,TENANT,j.id),
+        db.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage='posted', posted_by=?, posted_at=CURRENT_TIMESTAMP, version=version+1 WHERE tenant_id=? AND legal_entity_id=? AND journal_id=? AND lifecycle_stage='approved' AND version=?").bind(email,TENANT,legalEntityId,j.id,Number(workflow.version)+1),
       );
       await erpAtom(a.identity,
-        "EXISTS(SELECT 1 FROM rticore_gl_journals j JOIN rticore_gl_periods p ON p.tenant_id=j.tenant_id AND p.id=j.period_id AND p.legal_entity_id=j.legal_entity_id WHERE j.tenant_id=? AND j.legal_entity_id=? AND j.id=? AND j.status='draft' AND j.source_type!='camsrti' AND j.version=? AND p.status='open' AND NOT EXISTS(SELECT 1 FROM rticore_finance_period_controls c WHERE c.tenant_id=p.tenant_id AND c.period_id=p.id AND c.close_stage!='open'))",
-        [TENANT, legalEntityId, j.id, j.version], writes, 'rti_finance', j.id,
+        "EXISTS(SELECT 1 FROM rticore_gl_journals j JOIN rticore_gl_periods p ON p.tenant_id=j.tenant_id AND p.id=j.period_id AND p.legal_entity_id=j.legal_entity_id WHERE j.tenant_id=? AND j.legal_entity_id=? AND j.id=? AND j.status='draft' AND j.source_type!='camsrti' AND j.version=? AND p.status='open' AND NOT EXISTS(SELECT 1 FROM rticore_finance_period_controls c WHERE c.tenant_id=p.tenant_id AND c.period_id=p.id AND c.close_stage!='open') AND EXISTS(SELECT 1 FROM rticore_finance_journal_workflows w WHERE w.tenant_id=j.tenant_id AND w.legal_entity_id=j.legal_entity_id AND w.journal_id=j.id AND w.lifecycle_stage=? AND w.version=?))",
+        [TENANT, legalEntityId, j.id, j.version, workflow.lifecycle_stage, workflow.version], writes, 'rti_finance', j.id,
         post ? 'JOURNAL_POSTED' : 'JOURNAL_APPROVED', { amount_cents: j.debit_cents });
       return erpReply({ success: true });
     }

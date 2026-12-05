@@ -513,6 +513,20 @@ test('Domain 02 (55 UAT Scenarios): General Ledger, 10 COA Classes, 16 Journal T
       journal_id:firstJournalId, review_notes:'Cross entity approval attempt denied',post_immediately:true,
     }),403);
 
+    // A synthetic inconsistent workflow cannot be approved or posted via the GL draft.
+    const workflowState = () => h.sql.prepare("SELECT lifecycle_stage,version FROM rticore_finance_journal_workflows WHERE tenant_id=? AND journal_id=?").get(tenant,firstJournalId);
+    const journalState = () => h.sql.prepare("SELECT status,version FROM rticore_gl_journals WHERE tenant_id=? AND id=?").get(tenant,firstJournalId);
+    const beforeJournal = {...journalState()};
+    const beforeWorkflow = {...workflowState()};
+    h.sql.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage='rejected' WHERE tenant_id=? AND journal_id=?").run(tenant,firstJournalId);
+    await expect(h.call('finance','POST','approver',{
+      action:'approve_and_post_journal',legal_entity_id:legal,journal_id:firstJournalId,
+      review_notes:'Inconsistent workflow must be denied',post_immediately:true,
+    }),409);
+    assert.deepEqual({...journalState()},beforeJournal);
+    assert.deepEqual({...workflowState()},{...beforeWorkflow,lifecycle_stage:'rejected'});
+    h.sql.prepare("UPDATE rticore_finance_journal_workflows SET lifecycle_stage=? WHERE tenant_id=? AND journal_id=?").run(beforeWorkflow.lifecycle_stage,tenant,firstJournalId);
+
     // Independent Approver approves and posts
     await expect(
       h.call('finance', 'POST', 'approver', {
@@ -525,6 +539,9 @@ test('Domain 02 (55 UAT Scenarios): General Ledger, 10 COA Classes, 16 Journal T
       200,
     );
     executed++;
+
+    assert.deepEqual({...journalState()},{status:'posted',version:beforeJournal.version+2});
+    assert.deepEqual({...workflowState()},{lifecycle_stage:'posted',version:beforeWorkflow.version+2});
 
     // Posted journal cannot be deleted or edited directly
     assert.throws(() => h.sql.prepare('DELETE FROM rticore_gl_journals WHERE id=?').run(firstJournalId), /IMMUTABLE/);
