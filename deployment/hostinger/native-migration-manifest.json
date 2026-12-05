@@ -50,7 +50,8 @@
       "files": [
         "0053_cams_finance_inbox.sql",
         "0054_cams_draft.sql",
-        "0055_cams_independent_review.sql"
+        "0055_cams_independent_review.sql",
+        "0056_finance_role_review_immutability.sql"
       ]
     }
   ]
