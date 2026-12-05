@@ -997,13 +997,6 @@ export async function POST(req: Request) {
       erpAssert(j.status === 'draft', 'Jurnal sudah diproses', 409);
       erpAssert(j.source_type !== 'camsrti', 'Use scoped CAMS Inbox independent approval', 403);
 
-      const workflow = await db
-        .prepare("SELECT lifecycle_stage,version FROM rticore_finance_journal_workflows WHERE tenant_id=? AND legal_entity_id=? AND journal_id=?")
-        .bind(TENANT, legalEntityId, j.id)
-        .first<{ lifecycle_stage: string; version: number }>();
-      erpAssert(workflow && ['draft','submitted'].includes(workflow.lifecycle_stage),
-        'Finance journal workflow missing or inconsistent', 409);
-
       const authCheck = validateFinanceApprovalAuthority({
         makerEmail: j.created_by,
         approverEmail: email,
@@ -1016,6 +1009,10 @@ export async function POST(req: Request) {
         throw new ERPError(`${authCheck.code}: ${authCheck.message}`, 403);
       }
 
+      erpAssert(v.post_immediately === undefined || typeof v.post_immediately === 'boolean', 'post_immediately harus boolean', 422);
+      const workflow = await db.prepare("SELECT lifecycle_stage, version FROM rticore_finance_journal_workflows WHERE tenant_id=? AND legal_entity_id=? AND journal_id=?")
+        .bind(TENANT, legalEntityId, j.id).first<{ lifecycle_stage: string; version: number }>();
+      erpAssert(workflow && ['draft', 'submitted'].includes(workflow.lifecycle_stage), 'Workflow jurnal tidak ditemukan atau tidak dapat disetujui', 409);
       const post = v.post_immediately === true;
       erpAssert(!post || roleDef.canPost, 'Role tidak memiliki kewenangan posting', 403);
       const writes = [
