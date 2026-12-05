@@ -43,3 +43,22 @@ test('ledger rejects invalid persisted event kinds and aggregate overflow',()=>{
  assert.throws(()=>walletTotals([{kind:'UNKNOWN',units:1}]),/INVALID_EVENT_KIND/);
  assert.throws(()=>walletTotals([{kind:'ISSUE',units:Number.MAX_SAFE_INTEGER},{kind:'TOPUP',units:1}]),/OVERFLOW/);
 });
+
+test('FlexGuard event authorization fails closed for unknown and inherited names',()=>{
+ for(const kind of ['constructor','__proto__','toString','hasOwnProperty','UNKNOWN','',null,undefined]){
+  for(const role of ['admin','finance','presales'])assert.equal(canPostFlex(role,kind),false);
+ }
+ assert.equal(canPostFlex('finance','ISSUE'),true);
+ assert.equal(canPostFlex('finance','DEBIT'),false);
+});
+test('FlexGuard legacy POST refuses preview before origin validation or database access',async()=>{
+ const code=ts.transpileModule(fs.readFileSync('src/app/api/sales/flexguard/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const exports={};let touched=0;
+ vm.runInNewContext(code,{exports,Response,require:n=>{
+  if(n==='@/lib/boq-auth')return {privateHeaders:{},authorizeBoQ:async()=>({ok:true,identity:{role:'finance',rolePreview:true,email:'fixture@example.invalid',db:{prepare(){touched++;throw Error('database must not be reached');},batch(){touched++;throw Error('database must not be reached');}}}})};
+  if(n==='@/lib/native-session')return {mutationRequestOriginAllowed:()=>{touched++;throw Error('origin must not be reached');}};
+  if(n.startsWith('@/lib/'))return {};
+  throw Error(n);
+ }});
+ const response=await exports.POST({});assert.equal(response.status,403);assert.equal(touched,0);
+});

@@ -50,8 +50,8 @@ export async function GET(req:Request){
 }
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
- const {db,role,email}=a.identity;
- if(!activeRoles.includes(role))return fail('Hak akses ditolak',403);
+ const {db,role,email,rolePreview}=a.identity;
+ if(rolePreview||!activeRoles.includes(role))return fail('Hak akses ditolak',403);
  if(!mutationRequestOriginAllowed(req))return fail('Origin tidak cocok',403);
  let p:Record<string,unknown>;
  try{p=await readBoundedJSON(req,8000);}catch(e){return fail(e instanceof Error?e.message:'Payload gagal',e instanceof RequestBodyError?e.status:400);}

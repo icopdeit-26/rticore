@@ -24,4 +24,4 @@ export const eventRoles:Record<FlexEventKind,readonly string[]>={
  ISSUE:['admin','finance'],TOPUP:['admin','finance'],RESERVE:['admin','sales','presales','project_manager'],
  RELEASE:['admin','sales','presales','project_manager'],DEBIT:['admin','presales','project_manager'],REFUND:['admin','finance'],EXPIRY:['admin','finance']
 };
-export function canPostFlex(role:string,kind:FlexEventKind){return !!eventRoles[kind]?.includes(role);}
+export function canPostFlex(role:string,kind:FlexEventKind){return Object.hasOwn(eventRoles,kind)&&eventRoles[kind].includes(role);}
