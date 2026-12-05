@@ -60,7 +60,7 @@ test('native preflight requires migrations 0074–0076 guards and two enrolled a
   await assert.rejects(checkNativeCompletion(client),/Finance role review trigger binding incomplete|object inventory incomplete/);
   await client.query('ROLLBACK TO SAVEPOINT finance_review_trigger_probe');
   await client.query('SAVEPOINT finance_review_body_probe');
-  await client.query("CREATE OR REPLACE FUNCTION public.rticore_fin_role_review_fn() RETURNS trigger LANGUAGE plpgsql SET search_path TO public, pg_catalog AS $ BEGIN RETURN NEW; END $");
+  await client.query("CREATE OR REPLACE FUNCTION public.rticore_fin_role_review_fn() RETURNS trigger LANGUAGE plpgsql SET search_path TO public, pg_catalog AS 'BEGIN RETURN NEW; END;'");
   await assert.rejects(checkNativeCompletion(client),/definition mismatch/);
   await client.query('ROLLBACK TO SAVEPOINT finance_review_body_probe');
   assert.equal((await checkNativeCompletion(client)).applied_ledger_verified,false);
