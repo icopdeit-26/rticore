@@ -2071,6 +2071,27 @@ test('Domain 13 (35 UAT Scenarios): RTICore Docking Modes, 22 Event Contracts, I
       executed++;
     }
 
+    // Tenant collision cannot update another tenant's connection or emit a success audit.
+    const foreignConnectionId='v237-foreign-docking';
+    h.sql.prepare("INSERT INTO rticore_finance_docking_connections(id,tenant_id,operating_mode,connection_status,rticore_endpoint,auth_protocol,webhook_secret_sha256,subscribed_events_json,configured_by) VALUES(?,?,?,?,?,?,?,?,?)")
+      .run(foreignConnectionId,'v237-other-tenant','docked','connected','https://foreign.example.invalid','in_cluster_atomic','a'.repeat(64),'[]','synthetic@example.invalid');
+    const connectionSnapshot=id=>({...h.sql.prepare("SELECT * FROM rticore_finance_docking_connections WHERE id=?").get(id)});
+    const foreignBefore=connectionSnapshot(foreignConnectionId);
+    const auditCount=id=>h.sql.prepare("SELECT count(*) AS n FROM rticore_operations_events WHERE entity_id=? AND action='DOCKING_CONFIGURE'").get(id).n;
+    const foreignAuditBefore=auditCount(foreignConnectionId);
+    const config={action:'configure_docking',legal_entity_id:legal,webhook_secret:'synthetic-ci-only-webhook-secret-32-characters',operating_mode:'standalone',connection_status:'disconnected',rticore_endpoint:'https://local.example.invalid'};
+    await expect(h.call('finance','POST','admin',{...config,id:foreignConnectionId}),409);
+    assert.deepEqual(connectionSnapshot(foreignConnectionId),foreignBefore);
+    assert.equal(auditCount(foreignConnectionId),foreignAuditBefore);
+    await expect(h.call('finance','POST','admin',{...config,id:123}),422);
+    const ownId=(await expect(h.call('finance','POST','admin',config),201)).body.id;
+    const ownBefore=connectionSnapshot(ownId);
+    await expect(h.call('finance','POST','admin',{...config,id:ownId,operating_mode:'docked',connection_status:'connected'}),201);
+    const ownAfter=connectionSnapshot(ownId);
+    assert.equal(ownAfter.tenant_id,tenant);
+    assert.equal(ownAfter.operating_mode,'docked');
+    assert.equal(ownAfter.version,ownBefore.version+1);
+
     // 4-11: Register Master Data & COA Mappings across all 8 domains
     const mapDomains = ['tenant', 'user', 'customer', 'vendor', 'contract', 'project', 'service_catalog', 'coa'];
     for (const dom of mapDomains) {
