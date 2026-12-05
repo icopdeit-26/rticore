@@ -60,6 +60,7 @@ for pass in 1 2; do
 done
 q -f tests/cams-native-draft-acceptance.sql
 q -f tests/cams-independent-review-acceptance.sql
+q -f tests/native-finance-role-review-acceptance.sql
 q -f tests/native-ai-budget-acceptance.sql
 q -f tests/native-feature-governance-acceptance.sql
 q -f tests/native-operations-queue-acceptance.sql
@@ -141,6 +142,7 @@ node -e 'const [backupMs,restoreMs,bytes,hash,sha,tableCount,sequenceCount,schem
 [[ "$(q -Atc "SELECT to_regclass('public.rticore_iam_credentials') IS NOT NULL AND to_regclass('public.rticore_iam_sessions') IS NOT NULL")" == t ]]
 q -f tests/cams-native-draft-acceptance.sql
 q -f tests/cams-independent-review-acceptance.sql
+q -f tests/native-finance-role-review-acceptance.sql
 q -f tests/native-ai-budget-acceptance.sql
 q -f tests/native-feature-governance-acceptance.sql
 q -f tests/native-operations-queue-acceptance.sql

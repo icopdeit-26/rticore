@@ -6,7 +6,9 @@ import {nativeMigrationManifest} from '../scripts/native-migration-manifest.mjs'
 import {migrationIdentity,migrationBody,stagingConfig,compareLedger,applyReviewedMigration} from '../scripts/native-migration-ledger.mjs';
 const manifest=nativeMigrationManifest();
 test('all reviewed native migration files have supported transaction envelopes',()=>{
-  assert.equal(manifest.length,42);
+  assert.equal(manifest.length,43);
+  assert.deepEqual(manifest.slice(0,42).map(x=>x.path), ["deployment/hostinger/migrations/0053_finance_vendor_bank_entity_scope.sql","deployment/hostinger/migrations/0054_finance_entity_constraints.sql","deployment/hostinger/migrations/0057_flexguard_native_enterprise.sql","deployment/hostinger/migrations/0058_flexguard_finance_receiver.sql","deployment/hostinger/migrations/0059_flexguard_wallet_onboarding.sql","deployment/hostinger/migrations/0060_flexguard_allocation_and_journal_controls.sql","deployment/hostinger/migrations/0061_flexguard_maintenance_queue.sql","deployment/hostinger/migrations/0062_business_iam.sql","deployment/hostinger/migrations/0063_flexguard_product_terms.sql","deployment/hostinger/migrations/0064_flexguard_product_commands.sql","deployment/hostinger/migrations/0065_flexguard_contract_binding.sql","deployment/hostinger/migrations/0066_flexguard_psa_bridge.sql","deployment/hostinger/migrations/0067_enterprise_service_catalog.sql","deployment/hostinger/migrations/0068_catalog_pricing_workflow.sql","deployment/hostinger/migrations/0069_catalog_boq_binding.sql","deployment/hostinger/migrations/0070_flexguard_historical_review.sql","deployment/hostinger/migrations/0071_native_ai_request_budget.sql","deployment/hostinger/migrations/0072_native_feature_governance.sql","deployment/hostinger/migrations/0073_native_operations_queue.sql","deployment/hostinger/migrations/0074_native_job_recovery.sql","deployment/hostinger/migrations/0075_flexguard_historical_review_guard.sql","deployment/hostinger/migrations/0076_flexguard_acknowledgement_guard.sql","deployment/hostinger/migrations/0077_native_dfir_custody.sql","deployment/hostinger/migrations/0078_native_soc_sla.sql","deployment/hostinger/migrations/0079_native_vapt_engagement.sql","deployment/hostinger/migrations/0080_native_vapt_findings.sql","deployment/hostinger/migrations/0081_native_cti_grc_registers.sql","deployment/hostinger/migrations/0082_native_flexguard_service_request.sql","deployment/hostinger/migrations/0083_native_flexguard_portal.sql","deployment/hostinger/migrations/0084_native_backup_drill.sql","deployment/hostinger/migrations/0085_native_fg_portal_acceptance_binding.sql","deployment/hostinger/migrations/0086_native_technical_team_scope.sql","deployment/hostinger/migrations/0087_native_cti_grc_lifecycle.sql","deployment/hostinger/migrations/0088_flexguard_expiry_recovery_evidence.sql","deployment/hostinger/migrations/0089_native_pricing_mandays_emergency.sql","deployment/hostinger/migrations/0090_native_pricing_fixed_tm.sql","deployment/hostinger/migrations/0091_native_pricing_recurring.sql","deployment/hostinger/migrations/0092_native_pricing_tier_volume.sql","deployment/hostinger/migrations/0093_native_pricing_bundle_value.sql","sql/native-postgres/0053_cams_finance_inbox.sql","sql/native-postgres/0054_cams_draft.sql","sql/native-postgres/0055_cams_independent_review.sql"]);
+  assert.equal(manifest[42].path,'sql/native-postgres/0056_finance_role_review_immutability.sql');
   for(const entry of manifest){assert.ok(migrationBody(readFileSync(entry.path,'utf8')).trim());assert.ok(migrationIdentity(entry.path).version>0);}
 });
 test('transaction escape rejected, PLpgSQL and literal semicolons retained',()=>{
@@ -16,10 +18,10 @@ test('transaction escape rejected, PLpgSQL and literal semicolons retained',()=>
   assert.match(migrationBody("BEGIN; DO $$ BEGIN PERFORM 1; END $$; SELECT 'COMMIT;'; COMMIT;"),/PERFORM 1/);
 });
 test('missing entries are never inferred; mismatched checksum fails',()=>{
-  assert.equal(compareLedger(manifest,[]).missing.length,42);
+  assert.equal(compareLedger(manifest,[]).missing.length,43);
   const m=manifest[0],id=migrationIdentity(m.path);
   const row={...id,sha256:m.sha256,source_sha:'a'.repeat(40),applied_at:new Date()};
-  assert.equal(compareLedger(manifest,[row]).missing.length,41);
+  assert.equal(compareLedger(manifest,[row]).missing.length,42);
   assert.equal(compareLedger(manifest,[{...row,sha256:'0'.repeat(64)}]).invalid.length,1);
 });
 test('staging endpoint identity and verified TLS mandatory',()=>{
