@@ -22,10 +22,11 @@ export async function readScopedResourceAllocations(execute:Execute,input:{sessi
   {sql:scopedResourceRLSCheckSQL,args:[]},
   {sql:scopedResourceReadSQL,args:[tenant,entity,opportunity]}
  ]);
- if(result.length!==2||result[0].rows.length!==1||result[0].rows[0]?.enforced!==true)throw Error('SCOPED_RESOURCE_RLS_REQUIRED');
+ if(result.length!==2||result[0].rows.length!==1||result[0].rowCount!==1||result[0].rows[0]?.enforced!==true)throw Error('SCOPED_RESOURCE_RLS_REQUIRED');
  // Strict output allowlist, independent of query shape.
+ if(result[1].rows.length>100||result[1].rowCount!==result[1].rows.length)throw Error('SCOPED_RESOURCE_INVALID_RESULT');
  return result[1].rows.map(row=>{
-  if(!row||typeof row.id!=='string'||row.opportunity_id!==opportunity||typeof row.allocation_month!=='string'||typeof row.person_days!=='number'||!Number.isFinite(row.person_days)||!['active','cancelled'].includes(String(row.status)))throw Error('SCOPED_RESOURCE_INVALID_RESULT');
+  if(!row||typeof row.id!=='string'||row.opportunity_id!==opportunity||typeof row.allocation_month!=='string'||typeof row.person_days!=='number'||!Number.isFinite(row.person_days)||typeof row.status!=='string'||!['active','cancelled'].includes(row.status))throw Error('SCOPED_RESOURCE_INVALID_RESULT');
   return {id:row.id,opportunity_id:row.opportunity_id,allocation_month:row.allocation_month,person_days:row.person_days,status:row.status};
  });
 }

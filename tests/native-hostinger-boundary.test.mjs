@@ -69,3 +69,17 @@ test('entity batch discards uncertain BEGIN or COMMIT and failed ROLLBACK, witho
   assert.equal(calls.at(-1),fault==='none'?'COMMIT':'ROLLBACK',fault);
  }
 });
+
+test('scoped resource output rejects coercible status, inconsistent counts and oversized batches',async()=>{
+ const {readScopedResourceAllocations}=await import('../src/lib/scoped-resource-allocations.ts');
+ const input={sessionToken:'a'.repeat(43),tenant:'t',entity:'a',opportunity:'o',email:'fixture@example.invalid'};
+ const row={id:'allocation',opportunity_id:'o',allocation_month:'2026-12',person_days:3,status:'active',daily_cost_snapshot:999};
+ const gate={rows:[{enforced:true}],rowCount:1};
+ const read=(rows,rowCount=rows.length,check=gate)=>readScopedResourceAllocations(async()=>[check,{rows,rowCount}],input);
+ assert.deepEqual(await read([row]),[{id:row.id,opportunity_id:'o',allocation_month:'2026-12',person_days:3,status:'active'}]);
+ assert.deepEqual(await read([]),[]);
+ for(const status of [['active'],{toString:()=> 'active'},null,1,'unknown'])await assert.rejects(read([{...row,status}]),/SCOPED_RESOURCE_INVALID_RESULT/);
+ await assert.rejects(read([row],0),/SCOPED_RESOURCE_INVALID_RESULT/);
+ await assert.rejects(read(Array.from({length:101},(_,i)=>({...row,id:'fixture-'+i}))),/SCOPED_RESOURCE_INVALID_RESULT/);
+ await assert.rejects(read([row],1,{...gate,rowCount:0}),/SCOPED_RESOURCE_RLS_REQUIRED/);
+});
