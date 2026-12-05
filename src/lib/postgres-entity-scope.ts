@@ -34,8 +34,10 @@ export async function executeAuthorizedEntityBatch(pool:{connect():Promise<Batch
  if(!/^[A-Za-z0-9_-]{43}$/.test(scope.sessionToken)||![scope.tenant,scope.entity,scope.capability].every(v=>typeof v==='string'&&v.length>0&&v.length<=128&&v.trim()===v))throw Error('ENTITY_SCOPE_INVALID');
  const client=await pool.connect();
  let discard:Error|undefined;
+ let phase:'begin'|'work'|'commit'='begin';
  try{
   await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+  phase='work';
   const prior=await client.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner");
   if(prior.rows.length!==1||prior.rows[0].tenant!==null||prior.rows[0].entity!==null||prior.rows[0].owner!==null){discard=Error('Unexpected pooled scope');throw Error('ENTITY_SCOPE_POOL_CONTAMINATED');}
   const tokenHash=createHash('sha256').update(scope.sessionToken).digest('hex');
@@ -48,7 +50,14 @@ export async function executeAuthorizedEntityBatch(pool:{connect():Promise<Batch
    const result=await client.query(statement.sql.replace(/\bchanges\s*\(\s*\)/gi,String(changes)),statement.args);
    changes=result.rowCount??0;results.push(result);
   }
+  phase='commit';
   await client.query('COMMIT');return results;
- }catch(e){try{await client.query('ROLLBACK');}catch{discard=Error('Scoped rollback failed');}throw e;}
+ }catch(e){
+  // A lost BEGIN/COMMIT response leaves connection or transaction state uncertain.
+  // A later successful ROLLBACK cannot establish whether COMMIT took effect.
+  if(phase!=='work')discard=Error('Scoped transaction boundary uncertain');
+  try{await client.query('ROLLBACK');}catch{discard=Error('Scoped rollback failed');}
+  throw e;
+ }
  finally{client.release(discard);}
 }
