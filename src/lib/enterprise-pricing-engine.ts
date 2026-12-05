@@ -241,6 +241,7 @@ export function calculateActivityBasedMandays(
   const rounding = config.roundingMode ?? 'tenth';
   if (!['tenth','half_day','whole_day'].includes(rounding)) throw new Error('Invalid rounding mode');
   const minChargeTenths = assertNonNegInt(config.minimumChargeMandaysTenths ?? 0, 'minimumChargeMandaysTenths');
+  if (config.emergencyMode !== undefined && typeof config.emergencyMode !== 'boolean') throw Error('Invalid emergency mode flag');
   const emergencyMultBps = config.emergencyMode
     ? assertRangeInt(config.emergencyMultiplierBps ?? 20000, 10000, 40000, 'emergencyMultiplierBps')
     : 10000;
@@ -257,6 +258,7 @@ export function calculateActivityBasedMandays(
   const breakdown: ActivityEffortBreakdownRow[] = [];
 
   for (const act of activities) {
+    if (typeof act.billable !== 'boolean') throw Error('Invalid activity billable flag');
     if (!STANDARD_ACTIVITY_PHASES.some(p=>p.code===act.phaseCode) || !ENTERPRISE_RESOURCE_ROLES.some(r=>r.code===act.resourceRole)) throw new Error('Invalid activity phase or resource role');
     const resCount = assertRangeInt(act.resourceCount, 1, 50, 'resourceCount');
     const qty = assertNonNegInt(act.quantity, 'quantity');
@@ -412,6 +414,9 @@ export interface EnterprisePricingResult {
  */
 export function calculateEnterpriseServicePricing(input: EnterprisePricingInput): EnterprisePricingResult {
   if (!PRICING_METHODS.includes(input.pricingMethod)) throw new Error('Invalid pricing method');
+  for (const value of [input.isStrategicCustomer,input.creditRiskHigh,input.exceptionalTerms]) {
+    if (value !== undefined && typeof value !== 'boolean') throw Error('Invalid pricing policy flag');
+  }
   const labor = assertNonNegInt(input.directLaborCostCents, 'directLaborCostCents');
   const tools = assertNonNegInt(input.toolsCostCents ?? 0, 'toolsCostCents');
   const license = assertNonNegInt(input.licenseCostCents ?? 0, 'licenseCostCents');
@@ -475,10 +480,10 @@ export function calculateEnterpriseServicePricing(input: EnterprisePricingInput)
     minAcceptableMarginBps: minMarginBps,
     belowMinimumPrice,
     negativeMarginBlocked,
-    isStrategicCustomer: Boolean(input.isStrategicCustomer),
+    isStrategicCustomer: input.isStrategicCustomer ?? false,
     paymentTermDays: input.paymentTermDays ?? 30,
-    creditRiskHigh: Boolean(input.creditRiskHigh),
-    exceptionalTerms: Boolean(input.exceptionalTerms),
+    creditRiskHigh: input.creditRiskHigh ?? false,
+    exceptionalTerms: input.exceptionalTerms ?? false,
   });
 
   const creditsReq = assertNonNegInt(input.flexguardCreditsEquivalent ?? 0, 'flexguardCreditsEquivalent');

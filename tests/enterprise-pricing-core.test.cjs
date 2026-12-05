@@ -270,3 +270,17 @@ test('pricing approval rejects malformed financial metrics and policy flags inst
  for(const patch of [{contractValueCents:NaN},{contractValueCents:-1},{discountBps:Infinity},{discountBps:-1},{fullyLoadedMarginBps:NaN},{fullyLoadedMarginBps:10001},{minAcceptableMarginBps:NaN},{paymentTermDays:-1},{paymentTermDays:1.5},{belowMinimumPrice:undefined},{negativeMarginBlocked:'false'},{creditRiskHigh:'false'}])assert.throws(()=>engine.evaluatePricingApprovalPolicy({...p,...patch}));
  assert.equal(engine.evaluatePricingApprovalPolicy({...p,fullyLoadedMarginBps:-100}).level,'director');
 });
+
+test('pricing and effort calculation reject non-boolean policy flags before coercion',()=>{
+ const base={pricingMethod:'target_margin',directLaborCostCents:10000,targetMarginBps:3500};
+ const act={phaseCode:'technical_execution',activityName:'Fixture',resourceRole:'analyst',resourceCount:1,quantity:1,standardHoursPerUnitHundredths:800,billable:true,internalCostRateCents:100};
+ for(const value of ['false','true',0,1,null,{},[]]){
+  for(const key of ['isStrategicCustomer','creditRiskHigh','exceptionalTerms'])assert.throws(()=>engine.calculateEnterpriseServicePricing({...base,[key]:value}),/policy flag/);
+  assert.throws(()=>engine.calculateActivityBasedMandays([{...act,billable:value}]),/billable flag/);
+  assert.throws(()=>engine.calculateActivityBasedMandays([act],{emergencyMode:value}),/emergency mode flag/);
+ }
+ assert.equal(engine.calculateEnterpriseServicePricing({...base,isStrategicCustomer:false,creditRiskHigh:false,exceptionalTerms:false}).approvalRequiredLevel,engine.calculateEnterpriseServicePricing(base).approvalRequiredLevel);
+ assert.equal(engine.calculateEnterpriseServicePricing({...base,creditRiskHigh:true}).approvalRequiredLevel,'finance_manager');
+ assert.equal(engine.calculateActivityBasedMandays([{...act,billable:false}],{emergencyMode:false}).totalBaselineSellingCents,0);
+ assert.equal(engine.calculateActivityBasedMandays([act],{emergencyMode:true}).totalDirectLaborCostCents,200);
+});
