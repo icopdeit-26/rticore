@@ -44,3 +44,28 @@ test('entity transaction rejects all preexisting pooled scopes before IAM or bus
   assert.ok(discarded instanceof Error);
  }
 });
+
+test('entity batch discards uncertain BEGIN or COMMIT and failed ROLLBACK, without retrying work',async()=>{
+ const {executeAuthorizedEntityBatch,entityScopeAuthorizationSQL}=await import('../src/lib/postgres-entity-scope.ts');
+ const scope={sessionToken:'a'.repeat(43),tenant:'t',entity:'a',capability:'resource',expectedActor:{email:'fixture@example.invalid',role:'admin'}};
+ const statement={sql:'SELECT 42 AS fixture',args:[]};
+ for(const fault of ['begin','commit','work','rollback','none']){
+  const calls=[];let released=0,discarded;
+  const pool={connect:async()=>({query:async sql=>{
+   calls.push(sql);
+   if(sql.startsWith('BEGIN')&&fault==='begin')throw Error('begin interrupted');
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null}]};
+   if(sql===entityScopeAuthorizationSQL)return {rows:[scope.expectedActor]};
+   if(sql===statement.sql&&['work','rollback'].includes(fault))throw Error('work rejected');
+   if(sql==='COMMIT'&&fault==='commit')throw Error('commit interrupted');
+   if(sql==='ROLLBACK'&&fault==='rollback')throw Error('rollback interrupted');
+   return {rows:[],rowCount:0};
+  },release:error=>{released++;discarded=error;}})};
+  if(fault==='none')await executeAuthorizedEntityBatch(pool,scope,[statement]);
+  else await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[statement]),/interrupted|rejected/);
+  assert.equal(released,1,fault);
+  assert.equal(discarded instanceof Error,['begin','commit','rollback'].includes(fault),fault);
+  assert.equal(calls.filter(x=>x===statement.sql).length,fault==='begin'?0:1,fault);
+  assert.equal(calls.at(-1),fault==='none'?'COMMIT':'ROLLBACK',fault);
+ }
+});
