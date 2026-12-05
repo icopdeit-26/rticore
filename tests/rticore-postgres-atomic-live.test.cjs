@@ -96,3 +96,30 @@ test('scoped resource read pilot: fixed capability, actor binding, RLS fail-clos
  await assert.rejects(readScopedResourceAllocations(async()=>[{rows:[{enforced:true}],rowCount:1},{rows:[{...row,opportunity_id:'foreign'}],rowCount:1}],input),/SCOPED_RESOURCE_INVALID_RESULT/);
  await assert.rejects(readScopedResourceAllocations(async()=>{throw Error('must not execute')},{...input,entity:"a' OR 1=1"}),/ENTITY_SCOPE_INVALID/);
 });
+
+test('atomic and personal report batches discard uncertain connections without replay',async()=>{
+ const {executeAtomicBatch}=await import('../src/lib/postgres-atomic-batch.ts');
+ const {executePersonalReport}=await import('../src/lib/postgres-report-scope.ts');
+ const scope={sessionToken:'a'.repeat(43),tenant:'defendit360',email:'qa@example.invalid',assignedRole:'admin'};
+ for(const kind of ['atomic','report']){
+  for(const fault of ['begin','commit','work','rollback','none']){
+   const calls=[];let released=0,discarded;
+   const pool={connect:async()=>({query:async sql=>{
+    calls.push(sql);
+    if(sql.startsWith('BEGIN')&&fault==='begin')throw Error('begin interrupted');
+    if(sql.includes('nullif(current_setting('))return {rows:[{tenant:null,entity:null,owner:null}]};
+    if(sql.includes('FROM rticore_iam_sessions'))return {rows:[{email:scope.email,role:scope.assignedRole}]};
+    if((sql==='SELECT 42 AS fixture'||sql.startsWith('SELECT * FROM rticore_report_definitions'))&&['work','rollback'].includes(fault))throw Error('work rejected');
+    if(sql==='COMMIT'&&fault==='commit')throw Error('commit interrupted');
+    if(sql==='ROLLBACK'&&fault==='rollback')throw Error('rollback interrupted');
+    return {rows:[],rowCount:0};
+   },release:error=>{released++;discarded=error;}})};
+   const run=()=>kind==='atomic'?executeAtomicBatch(pool,[{sql:'SELECT 42 AS fixture',args:[]}]):executePersonalReport(pool,scope,{kind:'list'});
+   if(fault==='none')await run();else await assert.rejects(run(),/interrupted|rejected/);
+   assert.equal(released,1,kind+fault);
+   assert.equal(discarded instanceof Error,['begin','commit','rollback'].includes(fault),kind+fault);
+   assert.equal(calls.filter(sql=>sql==='SELECT 42 AS fixture'||sql.startsWith('SELECT * FROM rticore_report_definitions')).length,fault==='begin'?0:1);
+   assert.equal(calls.at(-1),fault==='none'?'COMMIT':'ROLLBACK');
+  }
+ }
+});
