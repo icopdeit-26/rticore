@@ -27,7 +27,11 @@ export async function GET(req:Request){
    ORDER BY e.event_timestamp DESC,e.id`).bind(TENANT,entity,email,role,email,event,event).all<Record<string,unknown>>();
   erpAssert(rows.success,'Register tidak tersedia',503);
   erpAssert(rows.results.length>0,'Legal entity di luar scope',403);
-  const events=rows.results.filter(x=>x.id!==null).map(({scope_id,...x})=>x);
+  // Verify scope and bound the response independently of the SQL projection.
+  erpAssert(rows.results.length<=201&&rows.results.every(x=>x.scope_id===entity),'Register scope tidak valid',503);
+  const records=rows.results.filter(x=>x.id!==null);
+  erpAssert((records.length===rows.results.length||(records.length===0&&rows.results.length===1))&&records.every(x=>typeof x.id==='string'&&x.id.length>0)&&new Set(records.map(x=>x.id)).size===records.length,'Register event tidak valid',503);
+  const events=records.map(x=>({id:x.id,event_type:x.event_type,status:x.status,retry_count:x.retry_count,event_timestamp:x.event_timestamp,resulting_journal_id:x.resulting_journal_id,digest_valid:x.digest_valid,journal_status:x.journal_status}));
   erpAssert(event===null||events.some(x=>x.id===event),'Event tidak ditemukan dalam scope',404);
   return erpReply({success:true,legal_entity_id:entity,event_id:event,events:events.slice(0,200),truncated:events.length>200,read_only:true,automatic_posting:false});
  }catch(e){return erpError(e);}
