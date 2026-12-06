@@ -87,7 +87,6 @@ export function PostalAddressFields({values,onChange,disabled=false}:Props){
  return <div className="min-w-0 space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3 sm:col-span-2 sm:p-4">
   <div><h3 className="text-sm font-bold text-slate-900">Wilayah kantor pusat berdasarkan kode pos</h3>
    <p className="mt-1 text-xs text-slate-600">Cari dan pilih kode pos berdasarkan nomor atau nama wilayah. Provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan diambil dari referensi wilayah yang tersedia.</p></div>
-  {(lookupScope==='limited'||areaScope==='limited')&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Referensi terverifikasi terbatas aktif. Master nasional belum lengkap; kode pos di luar cakupan belum dapat dipilih.</p>}
   <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
    <div className="min-w-0 sm:col-span-2">
     <label htmlFor="rticore-postal-search" className="block text-xs font-semibold text-slate-700">Pilih kode pos terstandar</label>
@@ -122,7 +121,7 @@ export function PostalAddressFields({values,onChange,disabled=false}:Props){
    </label>
    <div className="self-end text-xs text-slate-600" aria-live="polite" role="status">
     {status==='loading'?'Mencari wilayah di database…':ready?areas.length+' desa/kelurahan cocok. Pilih alamat yang benar.':
-     status==='empty'?'Kode pos belum ditemukan; periksa kembali atau minta pembaruan master data.':
+     status==='empty'?(areaScope==='limited'?'Kode pos belum tersedia. Hubungi administrator untuk pembaruan referensi.':'Kode pos belum ditemukan; periksa kembali atau minta pembaruan master data.'):
      status==='error'?error:postal?'Masukkan 5 digit kode pos.':'Alamat wilayah belum dipilih.'}
    </div>
    <label className="min-w-0 text-xs font-semibold text-slate-700">Provinsi
