@@ -29,7 +29,7 @@ export default function AdminIamPanel({email,role,active,status,expiresAt,onChan
    <p className="font-semibold">{labels[action]} — {email}</p>
    {action==='reset'&&<p>Reset mencabut kredensial dan seluruh sesi. Pengguna harus diundang kembali.</p>}
    <label className="block">Password administrator<input className="block w-full rounded border p-2" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
-   <label className="block">OTP administrator baru<input className="block w-full rounded border p-2" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value)}/></label>
+   <label className="block">Kode baru dari aplikasi autentikator administrator<input className="block w-full rounded border p-2" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/[^0-9]/g,'').slice(0,6))}/><span className="block text-xs text-slate-600">Gunakan kode berikutnya dari autentikator RTICORE, bukan email atau SMS. Kode yang sudah dipakai tidak dapat digunakan ulang.</span></label>
    <button type="button" className="rounded-lg bg-[#8b6d2d] px-4 py-2 text-white disabled:opacity-50" disabled={busy||!password||!/^\d{6}$/.test(otp)} onClick={()=>void submit()}>{busy?'Memproses…':'Konfirmasi'}</button> <button type="button" disabled={busy} className={btn} onClick={()=>{setAction(null);setPassword('');setOtp('');}}>Batal</button>
   </div>}
   {message&&<p role="status">{message}</p>}
