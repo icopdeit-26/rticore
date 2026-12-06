@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parsePostalCSV,source,version,resolveImportTarget,verifiedSourceSHA256,assertCanonicalProductionCodes} from '../scripts/import-postal-native.mjs';
+import {createHash} from 'node:crypto';
+import {parsePostalCSV,source,version,resolveImportTarget,verifiedSourceSHA256,assertCanonicalProductionCodes,applyApprovedCrosswalk} from '../scripts/import-postal-native.mjs';
 test('source is immutable and incomplete CSV fails closed',()=>{
  assert.ok(source.includes(version));
  assert.throws(()=>parsePostalCSV('kode_wilayah,kode_pos\n123,40111\n'));
@@ -43,4 +44,27 @@ test('production master rejects synthetic codes and inconsistent hierarchy',()=>
  assert.throws(()=>assertCanonicalProductionCodes([synthetic]),/noncanonical/);
  const wrongParent=[...valid];wrongParent[4]='96.02';
  assert.throws(()=>assertCanonicalProductionCodes([wrongParent]),/noncanonical/);
+});
+
+test('approved crosswalk requires full coverage, immutable checksum and unique canonical targets',()=>{
+ const row=['PBD:92.01.08.2002','98441','96','Papua Barat Daya','PBD-01','Kabupaten Sorong','PBD-01-08','Klamono','Klamono (Klamano)','Desa',version];
+ const mapping={old:row[0],code:'96.01.06.2002',regency_name:'Kabupaten Sorong',district_name:'Klamono',village_name:'Klamono',evidence_ref:'TEST-FIXTURE'};
+ const doc={status:'approved',source_version:version,approval_ref:'TEST-ONLY',mappings:[mapping]};
+ const encode=d=>Buffer.from(JSON.stringify(d));
+ const hash=b=>createHash('sha256').update(b).digest('hex');
+ const apply=(d,rows=[row])=>{const b=encode(d);return applyApprovedCrosswalk(rows,b,hash(b));};
+ const actual=apply(doc);
+ assert.equal(actual.rows[0][0],mapping.code);
+ assert.equal(actual.rows[0][4],'96.01');
+ assert.equal(actual.rows[0][6],'96.01.06');
+ assert.equal(actual.rows[0][1],'98441');
+ assert.equal(actual.rows[0][10],actual.releaseVersion);
+ assert.equal(row[0],'PBD:92.01.08.2002');
+ assert.throws(()=>applyApprovedCrosswalk([row],encode(doc),'0'.repeat(64)),/checksum/);
+ assert.throws(()=>apply({...doc,status:'candidate'}),/Invalid/);
+ assert.throws(()=>apply({...doc,mappings:[]}),/coverage/);
+ assert.throws(()=>apply({...doc,mappings:[{...mapping,code:'96.01.06.1002'}]}),/inconsistent/);
+ assert.throws(()=>apply({...doc,mappings:[{...mapping,evidence_ref:''}]}),/Invalid/);
+ const second=[...row];second[0]='PBD:92.01.08.2003';
+ assert.throws(()=>apply({...doc,mappings:[mapping,{...mapping,old:second[0]}]},[row,second]),/duplicate target/);
 });
