@@ -5,6 +5,9 @@ const ts=require('typescript');
 const middleware=fs.readFileSync('src/middleware.ts','utf8');
 const source=fs.readFileSync('src/app/api/reference/postal/route.ts','utf8');
 const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const libJs=ts.transpileModule(fs.readFileSync('src/lib/indonesia-postal.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const lib={exports:{}};
+new Function('module','exports',libJs)(lib,lib.exports);
 const area={
  region_code:'32.73.19.1001',postal_code:'40111',province_code:'32',province_name:'Jawa Barat',
  regency_code:'32.73',regency_name:'Kota Bandung',district_code:'32.73.19',
@@ -15,12 +18,14 @@ function route(role='sales',options={}){
  const auth={
   authorizeBoQ:async()=>options.unauthenticated?
    {ok:false,response:Response.json({success:false},{status:401})}:
-   {ok:true,identity:{role,email:'test@uat.invalid',db:{}}},
+   {ok:true,identity:{role,assignedRole:options.assignedRole||role,rolePreview:!!options.rolePreview,email:'test@uat.invalid',db:{}}},
   privateHeaders:{'Cache-Control':'private, no-store'}
  };
  const postal={
+  postalErrorCode:lib.exports.postalErrorCode,
+  diagnosePostalReference:async()=>{calls.push('diagnostics');return [{stage:'limited_reference',status:'pass'}];},
   getPostalReferenceScope:async ()=>{
-   if(options.ready===false)throw Error('Not ready');
+   if(options.ready===false)throw options.error||Error('Not ready');
    return options.scope||'national';
   },
   postalRegex:/^[0-9]{5}$/,
@@ -67,7 +72,7 @@ test('invalid 5-digit postal rejected before D1',async()=>{
 });
 test('unverified reference returns 503',async()=>{
  const r=route('admin',{ready:false});const out=await r.GET(request('40111'));
- assert.equal(out.status,503);assert.match((await out.json()).message,/belum tersedia/);
+ assert.equal(out.status,503);const data=await out.json();assert.equal(data.code,'POSTAL_UNAVAILABLE');assert.match(data.message,/tidak dapat dibaca/);
  assert.deepEqual(r.calls,[]);
 });
 test('verified result served through authorized postal helper',async()=>{
@@ -128,5 +133,23 @@ test('limited reference preserves authentication and authorization gates',async(
  for(const r of [route('admin',{scope:'limited',unauthenticated:true}),route('viewer',{scope:'limited'})]){
   const lookup=await r.GET(request('40111'));assert.ok([401,403].includes(lookup.status));
   const search=await r.GET(suggest('Braga'));assert.equal(search.status,lookup.status);assert.deepEqual(r.calls,[]);
+ }
+});
+
+test('diagnostics require active actual admin without role preview',async()=>{
+ const req=new Request('https://rticore-uat.invalid/api/reference/postal?diagnostics=1');
+ for(const [role,opts,status] of [['admin',{unauthenticated:true},401],['sales',{},403],['admin',{assignedRole:'sales'},403],['admin',{rolePreview:true},403]]){
+  const r=route(role,opts);assert.equal((await r.GET(req)).status,status);assert.deepEqual(r.calls,[]);
+ }
+ const r=route('admin');const response=await r.GET(req);
+ assert.equal(response.status,200);const data=await response.json();
+ assert.equal(data.success,true);assert.deepEqual(data.checks,[{stage:'limited_reference',status:'pass'}]);assert.deepEqual(r.calls,['diagnostics']);
+});
+test('postal errors preserve HTTP 503 and safe code without leaking raw details',async()=>{
+ const error=Object.assign(Error('secret private database details'),{code:'42P01'});
+ for(const req of [request('40111'),suggest('Braga')]){
+  const r=route('admin',{ready:false,error});const response=await r.GET(req);
+  assert.equal(response.status,503);const data=await response.json();
+  assert.equal(data.success,false);assert.equal(data.code,'42P01');assert.ok(!JSON.stringify(data).includes('secret private database details'));
  }
 });
