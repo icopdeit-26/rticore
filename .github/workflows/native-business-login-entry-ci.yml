@@ -53,11 +53,12 @@ jobs:
           const base='http://127.0.0.1:3199';
           const login=await fetch(base+'/login',{redirect:'manual'});
           const html=await login.text();
-          console.log('login HTTP',login.status,'native heading',html.includes('Native Secure Login'),'MFA action',html.includes('Masuk dengan MFA'),'OTP label',html.includes('Kode 2FA'));
+          console.log('login HTTP',login.status,'native heading',html.includes('Native Secure Login'),'MFA action',html.includes('Masuk dengan MFA'),'OTP label',html.includes('Kode aplikasi autentikator (6 digit)'));
           assert.equal(login.status,200);
           assert.ok(html.includes('Native Secure Login'),'native login view missing');
           assert.ok(html.includes('Masuk dengan MFA'),'MFA action missing');
-          assert.ok(html.includes('Kode 2FA'),'OTP input missing');
+          assert.ok(html.includes('Kode aplikasi autentikator (6 digit)'),'OTP label missing');
+          assert.ok(/<input\b(?=[^>]*autocomplete="one-time-code")(?=[^>]*inputMode="numeric"|[^>]*inputmode="numeric")(?=[^>]*maxlength="6"|[^>]*maxLength="6")[^>]*>/i.test(html),'6-digit OTP input contract missing');
           const root=await fetch(base+'/',{redirect:'manual'});
           console.log('root HTTP',root.status,'location',root.headers.get('location'));
           assert.equal(root.status,307);
