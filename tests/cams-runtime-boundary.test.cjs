@@ -38,3 +38,44 @@ test('CAMS receiver receipt reads constrain idempotency key, source tenant and l
  assert.match(s,/ON CONFLICT DO NOTHING/);
  assert.match(s,/if\(!saved\|\|saved\.source_tenant_id!==source\|\|saved\.legal_entity_id!==entity/);
 });
+
+const {executeCamsScopedTransaction}=require('../src/lib/postgres-cams-scope.ts');
+const camsScope={tenant:'defendit360',source:'source-a',entity:'entity-a'};
+function camsPool({prior={tenant:null,entity:null,owner:null,source:null},fail='',rollbackFail=false}={}){
+ const calls=[];let released;let connects=0;
+ const client={async query(sql,args){calls.push([sql,args]);if(sql===fail||(rollbackFail&&sql==='ROLLBACK'))throw Error('injected failure');return {rows:sql.includes('current_setting')?[prior]:[],rowCount:0};},release(error){released=error;}};
+ return {pool:{async connect(){connects++;return client;}},calls,get released(){return released;},get connects(){return connects;}};
+}
+test('CAMS scoped transaction binds one connection, authenticates before work and expires callback',async()=>{
+ const p=camsPool();let retained;
+ const result=await executeCamsScopedTransaction(p.pool,camsScope,camsScope,async query=>{await query('AUTH');return true;},async query=>{retained=query;await query('WORK');return 17;});
+ assert.equal(result,17);assert.equal(p.connects,1);assert.deepEqual(p.calls[2][1],['defendit360','entity-a','source-a']);
+ assert.deepEqual(p.calls.slice(3).map(x=>x[0]),['AUTH','WORK','COMMIT']);assert.equal(p.released,undefined);assert.throws(()=>retained('LATE'),/TRANSACTION_CLOSED/);
+});
+test('CAMS scoped transaction rejects untrusted mapping before connection',async()=>{
+ for(const patch of [{entity:'other'},{source:'other'},{tenant:'other'},{source:''},{source:' source-a'}]){
+  const p=camsPool();await assert.rejects(executeCamsScopedTransaction(p.pool,{...camsScope,...patch},camsScope,async()=>true,async()=>1),/SCOPE_DENIED/);assert.equal(p.connects,0);
+ }
+});
+test('CAMS scoped transaction discards contaminated pooled connections',async()=>{
+ for(const k of ['tenant','entity','owner','source']){
+  const p=camsPool({prior:{tenant:null,entity:null,owner:null,source:null,[k]:'stale'}});
+  await assert.rejects(executeCamsScopedTransaction(p.pool,camsScope,camsScope,async()=>true,async()=>1),/POOL_CONTAMINATED/);
+  assert.equal(p.calls.at(-1)[0],'ROLLBACK');assert.ok(p.released instanceof Error);assert.equal(p.calls.length,3);
+ }
+});
+test('CAMS scoped transaction rolls back denied authorization before work',async()=>{
+ const p=camsPool();let work=false;
+ await assert.rejects(executeCamsScopedTransaction(p.pool,camsScope,camsScope,async()=>false,async()=>{work=true;}),/SCOPE_DENIED/);
+ assert.equal(work,false);assert.equal(p.calls.at(-1)[0],'ROLLBACK');assert.equal(p.released,undefined);
+});
+test('CAMS scoped transaction rolls back a failed operation',async()=>{
+ const p=camsPool({fail:'WORK'});
+ await assert.rejects(executeCamsScopedTransaction(p.pool,camsScope,camsScope,async()=>true,async query=>query('WORK')),/injected failure/);
+ assert.equal(p.calls.at(-1)[0],'ROLLBACK');assert.equal(p.released,undefined);
+});
+test('CAMS scoped transaction discards connection on uncertain BEGIN, COMMIT or rollback',async()=>{
+ for(const opts of [{fail:'BEGIN ISOLATION LEVEL SERIALIZABLE'},{fail:'COMMIT'},{fail:'WORK',rollbackFail:true}]){
+  const p=camsPool(opts);await assert.rejects(executeCamsScopedTransaction(p.pool,camsScope,camsScope,async()=>true,async query=>query('WORK')),/injected failure/);assert.ok(p.released instanceof Error);
+ }
+});
