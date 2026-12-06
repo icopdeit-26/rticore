@@ -59,7 +59,7 @@ function FormFields({fields,values,onUpdate,onPatch,readOnly,compactLabels=false
    value={values[key]||''} onChange={value=>onUpdate(key,value)}
    options={[{value:'',label:'— Pilih —'},...listSelect[key].map(v=>({value:v,label:v}))]}
    searchable={listSelect[key].length>=10}/>:
-  key==='po_amount_before_vat'?<MoneyInput label={label} className={fieldClass} disabled={readOnly?.(key)} value={values[key]||''} onChange={v=>onUpdate(key,v)}/>:
+  key==='po_amount_before_vat'?<MoneyInput label={label+' (IDR)'} decimals={2} className={fieldClass} disabled={readOnly?.(key)} value={values[key]||''} onChange={v=>onUpdate(key,v)}/>:
   areaKeys.has(key)?<textarea rows={2} className={fieldClass+' resize-y'} disabled={readOnly?.(key)} placeholder={placeholders?.[key]} value={values[key]||''} onChange={e=>onUpdate(key,e.target.value)}/>:
   <input aria-label={label} className={fieldClass} disabled={readOnly?.(key)} type={key.endsWith('_date')||['expected_closing_date','next_action_at','quotation_sent_at','quotation_valid_until'].includes(key)?'date':key.endsWith('_email')?'email':key.includes('phone')?'tel':key.includes('amount')||key==='quotation_valid_days'?'number':'text'} value={values[key]||''} placeholder={placeholders?.[key]||(key.endsWith('_phone')?'Contoh: +62 812 3456 7890':key.endsWith('_email')?'nama@perusahaan.co.id':undefined)} onChange={e=>onUpdate(key,e.target.value)}/>}
  {isEmpty&&<span className="mt-1 block text-[11px] font-normal text-red-600">Belum diisi</span>}
@@ -188,7 +188,7 @@ export default function SalesPipelinePage(){
  const [customerId,setCustomerId]=useState('');
  const [dealTitle,setDealTitle]=useState('');
  const [estimate,setEstimate]=useState<EstimateFX>(()=>idrEstimate());
- const setAmount=(value:string)=>setEstimate(idrEstimate(value));
+ const setAmount=(value:string)=>setEstimate(idrEstimate(value===''?'':String(Math.round(Number(value)))));
  const [dealFields,setDealFields]=useState<SalesFields>({});
  const [message,setMessage]=useState('');
  const [accountFeedback,setAccountFeedback]=useState<{text:string;error:boolean}|null>(null);
