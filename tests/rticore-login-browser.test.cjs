@@ -24,7 +24,7 @@ test('Scoping displays selling estimates and keeps internal cost controls role-g
     assert.equal(response?.status(),200);
     await page.getByText('Standard (tier', {exact:false}).waitFor();
     assert.equal(await page.getByText('HPP A–E',{exact:true}).count(),Number(canViewCost));
-    assert.equal(await page.getByLabel('B · Komisi Sales & Partner',{exact:true}).count(),Number(canViewCost));
+    assert.equal(await page.getByRole('textbox',{name:'B · Komisi Sales & Partner (IDR)',exact:true}).count(),Number(canViewCost));
    }finally{await page.close();}
   }
  }finally{await browser.close();}
