@@ -88,7 +88,7 @@ export async function searchPostalSuggestions(db:D1DB,raw:string):Promise<Postal
  if(compact){
   const sql=digits
    ?'SELECT postal_code,areas_json FROM rticore_postal_lookup WHERE postal_code LIKE ? ORDER BY postal_code LIMIT 60'
-   :'SELECT postal_code,areas_json FROM rticore_postal_lookup WHERE areas_json LIKE ? ORDER BY postal_code LIMIT 60';
+   :'SELECT postal_code,areas_json FROM rticore_postal_lookup WHERE LOWER(areas_json) LIKE LOWER(?) ORDER BY postal_code LIMIT 60';
   const rows=await db.prepare(sql).bind(digits?query+'%':'%'+query+'%')
    .all<{postal_code:string;areas_json:string}>();
   for(const row of rows.results){
@@ -96,14 +96,14 @@ export async function searchPostalSuggestions(db:D1DB,raw:string):Promise<Postal
    if(!Array.isArray(areas)||areas.length===0||
       areas.some(a=>!a||typeof a!=='object'||(a as PostalArea).postal_code!==row.postal_code))
     throw new Error('Master kode pos tidak konsisten.');
-   const match=(areas as PostalArea[]).find(a=>!digits&&matches(a))||(areas as PostalArea[])[0];
+   const match=digits?(areas as PostalArea[])[0]:(areas as PostalArea[]).find(matches);
    if(match)suggestions.set(row.postal_code,{postal_code:row.postal_code,description:description(match)});
    if(suggestions.size>=25)break;
   }
  }else{
   const sql=digits
    ?'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM rticore_postal_areas WHERE postal_code LIKE ? ORDER BY postal_code LIMIT 150'
-   :'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM rticore_postal_areas WHERE province_name LIKE ? OR regency_name LIKE ? OR district_name LIKE ? OR village_name LIKE ? ORDER BY postal_code LIMIT 150';
+   :'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM rticore_postal_areas WHERE LOWER(province_name) LIKE LOWER(?) OR LOWER(regency_name) LIKE LOWER(?) OR LOWER(district_name) LIKE LOWER(?) OR LOWER(village_name) LIKE LOWER(?) ORDER BY postal_code LIMIT 150';
   const args=digits?[query+'%']:Array(4).fill('%'+query+'%');
   const rows=await db.prepare(sql).bind(...args).all<Pick<PostalArea,'postal_code'|'province_name'|'regency_name'|'district_name'|'village_name'|'village_kind'>>();
   for(const row of rows.results){

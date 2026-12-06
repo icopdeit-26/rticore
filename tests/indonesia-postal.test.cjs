@@ -110,3 +110,24 @@ test('postal customer UI exposes searchable picker while retaining village valid
  assert.match(ui,/hq_postal:option.postal_code/);
  assert.match(ui,/villageSelect/);
 });
+
+
+for(const mode of ['normalized','compact']){
+ test(mode+': PostgreSQL name search is case insensitive',async()=>{
+  const db={prepare(sql){
+   if(sql.includes('rticore_postal_import_state'))return {first:async()=>({source_version:'uat'})};
+   if(sql.includes('SELECT 1 AS present'))return {first:async()=>mode==='compact'?{present:1}:null};
+   assert.match(sql,/LOWER\((?:areas_json|province_name)\) LIKE LOWER\(\?\)/);
+   return {bind(...args){assert.equal(args[0],'%braga%');return {all:async()=>({results:mode==='compact'?[{postal_code:'40111',areas_json:JSON.stringify([area])}]:[area]})}}};
+  }};
+  assert.deepEqual(await mod.exports.searchPostalSuggestions(db,'braga'),[{postal_code:'40111',description:'Kelurahan Braga · Sumur Bandung · Kota Bandung · Jawa Barat'}]);
+ });
+}
+test('compact search ignores JSON property-name matches without matching wilayah',async()=>{
+ const db={prepare(sql){
+  if(sql.includes('rticore_postal_import_state'))return {first:async()=>({source_version:'uat'})};
+  if(sql.includes('SELECT 1 AS present'))return {first:async()=>({present:1})};
+  return {bind(){return {all:async()=>({results:[{postal_code:'40111',areas_json:JSON.stringify([area])}]})}}};
+ }};
+ assert.deepEqual(await mod.exports.searchPostalSuggestions(db,'region'),[]);
+});
