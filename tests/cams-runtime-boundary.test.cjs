@@ -98,3 +98,17 @@ test('CAMS rehearsal receiver wraps both methods and rechecks service identity a
  assert.match(db,/new PostgresPrepared\(this.sql, args,this.scopedQuery\)/);
  assert.match(db,/prepare:sql=>new PostgresPrepared\(sql,\[\],query\)/);
 });
+
+test('CAMS Inbox scoped rehearsal authenticates local session, rechecks role and approved entity assignment',()=>{
+ const s=fs.readFileSync('src/app/api/finance/cams-inbox/route.ts','utf8');
+ assert.equal((s.match(/return await withInboxDB\(req,a.identity,config,async db=>/g)||[]).length,2);
+ assert.match(s,/!camsScopedRehearsalAllowed\(process.env\)\|\|!isLoopbackRequest\(req\)/);
+ assert.match(s,/identity.role!==identity.assignedRole/);
+ assert.match(s,/emailFromLocalSession\(req.headers.get\('cookie'\),process.env.RTICORE_LOCAL_SESSION_SECRET\)!==identity.email/);
+ assert.match(s,/m.email=\$1 AND m.active=1 AND m.role=\$2/);
+ assert.match(s,/a.tenant_id=\$3 AND a.legal_entity_id=\$4/);
+ assert.match(s,/a.status='approved' AND a.business_unit_id IS NULL AND a.department_id IS NULL/);
+ assert.match(s,/\[identity.email,identity.role,TENANT,config.entity\]/);
+ assert.match(s,/if\(!row\?\.result\)throw Error\('REVIEW_UNAVAILABLE'\)/);
+ assert.match(s,/if\(!camsReviewAllowed\(process.env\)\)return reply/);
+});
