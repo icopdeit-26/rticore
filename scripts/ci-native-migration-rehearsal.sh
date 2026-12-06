@@ -83,6 +83,8 @@ node --experimental-strip-types --test tests/cams-inbox-authenticated-http.test.
 q -f tests/cams-inbox-rls-acceptance.sql
 # Candidate AR parent-entity RLS with synthetic commercial fixture; rollback all DDL.
 q -f tests/v260-ar-parent-scope-acceptance.sql
+# Candidate Document Vault/Library metadata scope; rollback all fixture/policy DDL.
+q -f tests/v265-document-vault-scope-acceptance.sql
 mkdir -p artifacts/wave09
 fingerprint() {
  local target="$1" table count hash
