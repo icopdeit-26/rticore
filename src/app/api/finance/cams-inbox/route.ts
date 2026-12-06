@@ -4,7 +4,7 @@ import { readBoundedJSON } from '@/lib/bounded-json';
 import { camsDatabaseMode,camsInboxScope,camsReviewAllowed,camsScopedRehearsalAllowed } from '@/lib/cams-runtime-boundary';
 import { camsReviewActions } from '@/lib/cams-review-actions';
 import {executeLocalCamsRehearsal} from '@/lib/postgres-db';
-import {emailFromLocalSession,isLoopbackRequest} from '@/lib/local-auth';
+import {emailFromLocalSession,isLoopbackRequest,isSameLocalOrigin} from '@/lib/local-auth';
 import { TENANT } from '@/lib/sales-workflow';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -52,7 +52,11 @@ export async function POST(req:Request){
  if(a.identity.rolePreview||!['finance','approver'].includes(a.identity.role))return reply({ok:false,code:'FINANCE_ROLE_REQUIRED'},403);
  const {email}=a.identity;
  try{
-  if(!strictMutationRequestOriginAllowed(req)||req.headers.get('sec-fetch-site')==='cross-site')return reply({ok:false,code:'ORIGIN_DENIED'},403);
+  // Next may normalize the request URL to localhost; only the gated loopback rehearsal can use the browser Host.
+  const originDenied=camsScopedRehearsalAllowed(process.env)
+   ? !req.headers.get('origin')||!isSameLocalOrigin(req)
+   : !strictMutationRequestOriginAllowed(req);
+  if(originDenied||req.headers.get('sec-fetch-site')==='cross-site')return reply({ok:false,code:'ORIGIN_DENIED'},403);
   const body=await readBoundedJSON(req,4096);
   const {receiptId,legalEntityId,action,expectedVersion,notes}=body;
   if(typeof receiptId!=='string'||!receiptId||receiptId.length>120||typeof legalEntityId!=='string'||(action!=='approve'&&action!=='post')||typeof expectedVersion!=='number'||!Number.isSafeInteger(expectedVersion)||expectedVersion<1||typeof notes!=='string'||notes.trim().length<12||notes.length>500)return reply({ok:false,code:'REVIEW_COMMAND_INVALID'},400);
