@@ -42,6 +42,9 @@ jobs:
       - name: Rehearse historical migration rejection, replay, native IAM and CAMS, then backup and restore
         run: bash scripts/ci-native-migration-rehearsal.sh
 
+      - name: Verify full ordered native migration ledger on fresh disposable PostgreSQL database
+        run: node scripts/ci-full-native-ledger-replay.mjs
+
       - name: Retain synthetic restore evidence (never the dump)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -52,4 +55,5 @@ jobs:
             artifacts/wave09/restore-table-digests.tsv
             artifacts/wave09/restore-sequence-state.tsv
             artifacts/wave09/native-migration-manifest.json
+            artifacts/wave09/full-native-ledger-evidence.json
           retention-days: 14
