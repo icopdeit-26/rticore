@@ -19,7 +19,11 @@ function route(role='sales',options={}){
   privateHeaders:{'Cache-Control':'private, no-store'}
  };
  const postal={
-  postalRegex:/^[0-9]{5}$/,
+  getPostalReferenceScope:async ()=>{
+   if(options.ready===false)throw Error('Not ready');
+   return options.scope||'national';
+  },
+  postalRegex:/^[0-9]{5}$/
   validPostalSearchQuery:q=>/^[0-9]{2,5}$/.test(q)||/^[a-zA-Z ]{3,50}$/.test(q),
   searchPostalSuggestions:async (_db,q)=>{
    if(options.ready===false)throw Error('Not ready');
@@ -69,7 +73,7 @@ test('unverified reference returns 503',async()=>{
 test('verified result served through authorized postal helper',async()=>{
  const r=route('sales'),out=await r.GET(request('40111'));const data=await out.json();
  assert.equal(out.status,200);assert.equal(data.success,true);assert.deepEqual(r.calls,['40111']);
- assert.equal(data.areas[0].village_name,'Braga');
+ assert.equal(data.areas[0].village_name,'Braga');assert.equal(data.scope,'national');
 });
 test('unknown postcode returns empty array',async()=>{
  const r=route('sales',{match:false}),out=await r.GET(request('12345'));assert.equal(out.status,200);
@@ -97,10 +101,32 @@ test('autocomplete suggests only authenticated codes from master data',async()=>
  const r=route('sales'),resp=await r.GET(suggest('Braga'));
  assert.equal(resp.status,200);
  const data=await resp.json();assert.equal(data.success,true);
- assert.deepEqual(data.suggestions,[{postal_code:'40111',description:'Braga · Sumur Bandung · Kota Bandung'}]);
+ assert.deepEqual(data.suggestions,[{postal_code:'40111',description:'Braga · Sumur Bandung · Kota Bandung'}]);assert.equal(data.scope,'national');
  assert.deepEqual(r.calls,['q:Braga']);
 });
 test('autocomplete does not claim ready when national reference is unavailable',async()=>{
  const r=route('sales',{ready:false});
  assert.equal((await r.GET(suggest('Braga'))).status,503);
+});
+
+test('limited reference explicitly discloses coverage for lookup and autocomplete',async()=>{
+ const r=route('admin',{scope:'limited'});
+ const lookup=await r.GET(request('40111'));assert.equal(lookup.status,200);
+ const data=await lookup.json();assert.equal(data.scope,'limited');assert.equal(data.areas[0].region_code,area.region_code);
+ const search=await r.GET(suggest('Braga'));assert.equal(search.status,200);
+ const suggestions=await search.json();assert.equal(suggestions.scope,'limited');assert.equal(suggestions.suggestions[0].postal_code,'40111');
+ assert.deepEqual(r.calls,['40111','q:Braga']);
+});
+test('limited reference cannot fabricate an unknown postcode',async()=>{
+ const r=route('admin',{scope:'limited',match:false});
+ const lookup=await r.GET(request('99999'));assert.equal(lookup.status,200);
+ const data=await lookup.json();assert.equal(data.scope,'limited');assert.deepEqual(data.areas,[]);
+ const search=await r.GET(suggest('99999'));assert.equal(search.status,200);
+ const suggestions=await search.json();assert.equal(suggestions.scope,'limited');assert.deepEqual(suggestions.suggestions,[]);
+});
+test('limited reference preserves authentication and authorization gates',async()=>{
+ for(const r of [route('admin',{scope:'limited',unauthenticated:true}),route('viewer',{scope:'limited'})]){
+  const lookup=await r.GET(request('40111'));assert.ok([401,403].includes(lookup.status));
+  const search=await r.GET(suggest('Braga'));assert.equal(search.status,lookup.status);assert.deepEqual(r.calls,[]);
+ }
 });
