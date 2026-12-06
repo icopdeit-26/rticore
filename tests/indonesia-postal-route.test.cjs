@@ -23,7 +23,7 @@ function route(role='sales',options={}){
    if(options.ready===false)throw Error('Not ready');
    return options.scope||'national';
   },
-  postalRegex:/^[0-9]{5}$/
+  postalRegex:/^[0-9]{5}$/,
   validPostalSearchQuery:q=>/^[0-9]{2,5}$/.test(q)||/^[a-zA-Z ]{3,50}$/.test(q),
   searchPostalSuggestions:async (_db,q)=>{
    if(options.ready===false)throw Error('Not ready');
