@@ -12,7 +12,13 @@ export async function GET(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
  if(a.identity.role!=='admin'||a.identity.rolePreview)return out({success:false,message:'Admin diperlukan'},403);
  if(!enabled())return out({success:false,message:'Native Business IAM tidak aktif'},503);
- try{return out({success:true,users:await adminIamStatus(a.identity.db)});}catch{return out({success:false,message:'Status IAM tidak tersedia'},503);}
+ try{
+  if(new URL(req.url).searchParams.get('diagnostics')==='1'){
+   const {inviteMailReadiness}=await import('@/lib/iam-invite-mail');
+   return out({success:true,feature:'iam-invite-email',mail:inviteMailReadiness()});
+  }
+  return out({success:true,users:await adminIamStatus(a.identity.db)});
+ }catch{return out({success:false,message:'Status IAM tidak tersedia'},503);}
 }
 export async function POST(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
