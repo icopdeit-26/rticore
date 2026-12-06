@@ -11,6 +11,7 @@ import {validAwardForWon,type AwardDoc} from '@/lib/sales-award';
 import { ACCOUNT_KEYS, DEAL_KEYS, TENANT, SALES_STAGES, stageTransition, requiredForStage, dateValid, cleanFields, safeID, documentChecklist,
  type SalesDeal, type SalesAccount, type SalesStage, synchronizeBillingAddress } from '@/lib/sales-workflow';
 import {atomicSales,currentRelease,dealGuard,salesAudit,transactionError,poSnapshot,type FlowDeal} from '@/lib/sales-transactions';
+import {FX_KEY,validateEstimateFX} from '@/lib/transaction-money';
 import {canonicalPostalFields} from '@/lib/indonesia-postal';
 import {isOffenseRole,offenseDeals} from '@/lib/offense-team';
 import {isGovernanceRole,governanceDeals} from '@/lib/governance-team';
@@ -178,12 +179,14 @@ export async function POST(req:Request){
   }
   if(kind==='deal'){
    if(!allowed(role,salesPerms))return fail('Hanya Sales/Admin boleh mendaftarkan opportunity',403);
-   const company_id=p.company_id,title=String(p.title||'').trim(),amount=Number(p.estimated_value);
+   const company_id=p.company_id,title=String(p.title||'').trim();let amount=Number(p.estimated_value);let fx:string|undefined;
+   if(p.estimate_fx!==undefined){try{const validated=validateEstimateFX(p.estimate_fx);amount=validated.idr;fx=JSON.stringify(validated.snapshot);}catch(e){return fail(e instanceof Error?e.message:'Valuta tidak valid');}}
    if(!safeID(company_id)||!title||title.length>240||!Number.isFinite(amount)||amount<=0||amount>1e14)return fail('Pelanggan, nama proyek dan nilai peluang wajib valid');
    const ownerAccount=await getAccount(db,company_id as string);
    if(!ownerAccount)return fail('Customer account tidak ditemukan',404);
    if(!canReadAccount(role,email,ownerAccount.created_by))return fail('Tidak memiliki akses ke Customer Account ini',403);
    const fields=cleanFields(p.fields||{},DEAL_KEYS);
+   if(fx!==undefined)fields[FX_KEY]=fx;
    const id=crypto.randomUUID();
    await db.batch([db.prepare("INSERT INTO rticore_sales_opportunities(id,tenant_id,company_id,title,stage,estimated_value_idr,data_json,created_by) VALUES (?,?,?,?,?,?,?,?)")
     .bind(id,TENANT,company_id as string,title,'prospecting',amount,JSON.stringify(fields),email),salesAudit(db,id,'CREATE',email,'',null,'prospecting')]);
@@ -288,11 +291,14 @@ export async function PATCH(req:Request){
    if(p.entity==='deal'){
     if(d.stage==='closed_won'||d.stage==='closed_lost')return fail('Opportunity sudah ditutup, gunakan prosedur reopen atau koreksi',409);
     const allowedFields=cleanFields(p.fields||{},DEAL_KEYS);
-    if(!canEditDeal(role,email,row.created_by,allowedFields,p.title!==undefined||p.estimated_value!==undefined))return fail('Sales hanya boleh mengubah opportunity sendiri; Presales hanya boleh mengubah parameter teknis',403);
+    if(!canEditDeal(role,email,row.created_by,allowedFields,p.title!==undefined||p.estimated_value!==undefined||p.estimate_fx!==undefined))return fail('Sales hanya boleh mengubah opportunity sendiri; Presales hanya boleh mengubah parameter teknis',403);
     const title=p.title===undefined?d.title:String(p.title).trim();
-    const amount=p.estimated_value===undefined?d.estimated_value:Number(p.estimated_value);
+    let amount=p.estimated_value===undefined?d.estimated_value:Number(p.estimated_value);let fx:string|undefined;
+    if(p.estimate_fx!==undefined){try{const validated=validateEstimateFX(p.estimate_fx);amount=validated.idr;fx=JSON.stringify(validated.snapshot);}catch(e){return fail(e instanceof Error?e.message:'Valuta tidak valid');}}
     if(!title||title.length>240||!Number.isFinite(amount)||amount<=0||amount>1e14)return fail('Judul dan nilai tidak valid');
     const fields={...d.fields,...allowedFields};
+    if(fx!==undefined)fields[FX_KEY]=fx;
+    else if(p.estimated_value!==undefined&&amount!==d.estimated_value&&fields[FX_KEY])return fail('Perubahan nilai transaksi memerlukan snapshot valuta dan kurs baru');
     const guard=dealGuard(row);
     await atomicSales(db,guard.condition,guard.args,[
      db.prepare('UPDATE rticore_sales_opportunities SET title=?,estimated_value_idr=?,data_json=? WHERE id=? AND tenant_id=?').bind(title,amount,JSON.stringify(fields),d.id,TENANT),
