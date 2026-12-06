@@ -1,5 +1,6 @@
-// Native PostgreSQL import. No production write path; approved promotion is separate.
+// Native PostgreSQL import. Production requires an explicitly approved, separately configured promotion.
 import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 export const version='33d362f827030606ab15a4f29a42c22c2eba3c7b';
 export const verifiedSourceSHA256='5e43dfa7dccf0b183c1c1b7a84d70cbd2462024f159b2f460a794bd2114ce44f';
@@ -44,31 +45,84 @@ if(!matches.length)throw Error('Kode pos regresi 42117 tidak ada di sumber; impo
 
 return rows;
 }
+// Coverage alone does not establish canonical administrative codes.
+export function assertCanonicalProductionCodes(rows){
+ const invalid=rows.filter(r=>!/^\d{2}\.\d{2}\.\d{2}\.\d{4}$/.test(r[0])||
+  r[0].slice(0,2)!==r[2]||r[0].slice(0,5)!==r[4]||r[0].slice(0,8)!==r[6]);
+ if(invalid.length)throw Error('Production postal reference contains '+invalid.length+' noncanonical region codes; approved reconciliation required');
+}
+// The reconciliation artifact must be independently approved; candidate reports are not accepted.
+export function applyApprovedCrosswalk(rows, bytes, approvedSHA256){
+ const hash=createHash('sha256').update(bytes).digest('hex');
+ if(!/^[a-f0-9]{64}$/.test(approvedSHA256||'')||hash!==approvedSHA256)throw Error('Approved crosswalk checksum mismatch');
+ const doc=JSON.parse(bytes.toString('utf8'));
+ if(doc.status!=='approved'||doc.source_version!==version||!Array.isArray(doc.mappings)||typeof doc.approval_ref!=='string'||!doc.approval_ref.trim())throw Error('Invalid approved crosswalk document');
+ const pending=rows.filter(r=>r[0].startsWith('PBD:'));
+ if(doc.mappings.length!==pending.length)throw Error('Crosswalk coverage mismatch');
+ const entries=new Map();
+ for(const m of doc.mappings){
+  if(!m||typeof m.old!=='string'||entries.has(m.old)||!/^96\.\d{2}\.\d{2}\.[12]\d{3}$/.test(m.code||'')||
+   !['regency_name','district_name','village_name','evidence_ref'].every(k=>typeof m[k]==='string'&&m[k].trim()))throw Error('Invalid or duplicate crosswalk mapping');
+  entries.set(m.old,m);
+ }
+ const releaseVersion=version+':'+hash;
+ const mapped=rows.map(r=>{
+  const out=[...r];out[10]=releaseVersion;
+  if(!r[0].startsWith('PBD:'))return out;
+  const m=entries.get(r[0]);
+  if(!m||m.code[9]!== (r[9]==='Kelurahan'?'1':'2'))throw Error('Missing or inconsistent crosswalk mapping');
+  out[0]=m.code;out[4]=m.code.slice(0,5);out[5]=m.regency_name;out[6]=m.code.slice(0,8);out[7]=m.district_name;out[8]=m.village_name;
+  entries.delete(r[0]);return out;
+ });
+ if(entries.size||new Set(mapped.map(r=>r[0])).size!==mapped.length)throw Error('Unused or duplicate target region codes');
+ assertCanonicalProductionCodes(mapped);
+ return {rows:mapped,releaseVersion,hash};
+}
+export function resolveImportTarget(scope, checksum, env=process.env){
+ if(!['staging','production'].includes(scope))throw Error('Invalid import scope');
+ const production=scope==='production';
+ const prefix=production?'RTICORE_POSTAL_PRODUCTION':'RTICORE_POSTAL_STAGING';
+ const url=production?env.RTICORE_POSTAL_PRODUCTION_DATABASE_URL:env.RTICORE_STAGING_DATABASE_URL;
+ const expectedHost=env[prefix+'_EXPECTED_HOST'];
+ const expectedDb=production?env.RTICORE_POSTAL_PRODUCTION_EXPECTED_DATABASE:env.RTICORE_STAGING_EXPECTED_DATABASE;
+ if(!url||!expectedHost||!expectedDb||env.RTICORE_POSTAL_SOURCE_SHA256!==checksum||env.RTICORE_POSTAL_IMPORT_SCOPE!==scope)throw Error('Explicit target and verified dataset checksum required');
+ if(production&&(!env.RTICORE_POSTAL_PRODUCTION_APPROVAL_REF?.trim()||env.RTICORE_POSTAL_PRODUCTION_APPROVED_SHA256!==checksum))throw Error('Production source approval and change record required');
+ const u=new URL(url);
+ if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname!==expectedHost||decodeURIComponent(u.pathname.slice(1))!==expectedDb||u.searchParams.getAll('sslmode').length!==1||u.searchParams.get('sslmode')!=='verify-full'||[...u.searchParams.keys()].some(k=>k!=='sslmode')||u.hash||env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw Error('Import target mismatch or TLS verification missing');
+ u.search='';
+ return {connectionString:u.toString(),expectedDb};
+}
 export async function main(){
  const args=process.argv.slice(2);
- if(args.some(a=>!['--apply-staging'].includes(a)))throw Error('Unknown option');
- const apply=args.includes('--apply-staging');
+ if(args.length>1||args.some(a=>!['--apply-staging','--apply-production','--validate-crosswalk','--apply-staging-crosswalk'].includes(a)))throw Error('Unknown or conflicting option');
+ const scope=args.includes('--apply-production')?'production':args.some(a=>a==='--apply-staging'||a==='--apply-staging-crosswalk')?'staging':null;
+ const validateCrosswalk=args.includes('--validate-crosswalk');
+ const useCrosswalk=scope==='production'||validateCrosswalk||args.includes('--apply-staging-crosswalk');
  const response=await fetch(source,{signal:AbortSignal.timeout(120000),redirect:'error'});
  if(!response.ok)throw Error('Source HTTP '+response.status);
  const bytes=Buffer.from(await response.arrayBuffer());
  if(bytes.length>20000000)throw Error('Unexpected dataset size');
  const checksum=createHash('sha256').update(bytes).digest('hex');
  if(checksum!==verifiedSourceSHA256)throw Error('Pinned postal dataset SHA-256 mismatch');
- const rows=parsePostalCSV(bytes.toString('utf8'));
+ let rows=parsePostalCSV(bytes.toString('utf8'));
+ let releaseVersion=version;
+ let crosswalkHash=null;
  const counts={rows:rows.length,provinces:new Set(rows.map(r=>r[2])).size,postalCodes:new Set(rows.map(r=>r[1])).size};
  if(counts.rows!==83712||counts.postalCodes!==10668)throw Error('Pinned postal dataset coverage mismatch');
  if(!rows.some(r=>r[1]==='40111'&&r[8].toLowerCase()==='braga'))throw Error('40111 regression missing');
- console.log(JSON.stringify({source,checksum,...counts,mode:apply?'staging':'validate-only'}));
- if(!apply)return;
- const url=process.env.RTICORE_STAGING_DATABASE_URL;
- const expectedHost=process.env.RTICORE_POSTAL_STAGING_EXPECTED_HOST;
- const expectedDb=process.env.RTICORE_STAGING_EXPECTED_DATABASE;
- if(!url||!expectedHost||!expectedDb||process.env.RTICORE_POSTAL_SOURCE_SHA256!==checksum||process.env.RTICORE_POSTAL_IMPORT_SCOPE!=='staging')throw Error('Explicit staging target and verified dataset checksum required');
- const u=new URL(url);
- if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname!==expectedHost||decodeURIComponent(u.pathname.slice(1))!==expectedDb||u.searchParams.getAll('sslmode').length!==1||u.searchParams.get('sslmode')!=='verify-full'||[...u.searchParams.keys()].some(k=>k!=='sslmode')||u.hash||process.env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw Error('Staging target mismatch or TLS verification missing');
- u.search='';
+ console.log(JSON.stringify({source,checksum,...counts,mode:scope||'validate-only'}));
+ if(!scope&&!useCrosswalk)return;
+ if(useCrosswalk){
+  const crosswalkBytes=await readFile(new URL('../docs/data/postal-pbd-approved-crosswalk.json',import.meta.url));
+  if(crosswalkBytes.length>2000000)throw Error('Crosswalk exceeds size limit');
+  const reconciled=applyApprovedCrosswalk(rows,crosswalkBytes,scope==='production'?process.env.RTICORE_POSTAL_PRODUCTION_APPROVED_CROSSWALK_SHA256:process.env.RTICORE_POSTAL_REHEARSAL_CROSSWALK_SHA256);
+  rows=reconciled.rows;releaseVersion=reconciled.releaseVersion;crosswalkHash=reconciled.hash;
+  console.log(JSON.stringify({result:'crosswalk-validated',...counts,crosswalkHash,releaseVersion}));
+ }
+ if(validateCrosswalk)return;
+ const {connectionString,expectedDb}=resolveImportTarget(scope,checksum);
  const {Client}=await import('pg');
- const db=new Client({connectionString:u.toString(),ssl:{rejectUnauthorized:true}});
+ const db=new Client({connectionString,ssl:{rejectUnauthorized:true}});
  const cols=['region_code','postal_code','province_code','province_name','regency_code','regency_name','district_code','district_name','village_name','village_kind','source_version'];
  await db.connect();
  try{
@@ -86,14 +140,14 @@ export async function main(){
    await db.query('INSERT INTO rticore_postal_areas('+cols.join(',')+') VALUES '+placeholders,chunk.flat());
   }
   const fields=cols.slice(0,10).map(c=>"'"+c+"',"+c).join(',');
-  await db.query('INSERT INTO rticore_postal_lookup(postal_code,areas_json,village_count,source_version) SELECT postal_code,json_agg(json_build_object('+fields+') ORDER BY region_code)::text,count(*),$1 FROM rticore_postal_areas GROUP BY postal_code',[version]);
+  await db.query('INSERT INTO rticore_postal_lookup(postal_code,areas_json,village_count,source_version) SELECT postal_code,json_agg(json_build_object('+fields+') ORDER BY region_code)::text,count(*),$1 FROM rticore_postal_areas GROUP BY postal_code',[releaseVersion]);
   const verified=await db.query('SELECT count(*) AS rows,count(DISTINCT province_code) AS provinces,count(DISTINCT postal_code) AS postal_codes FROM rticore_postal_areas');
   const v=verified.rows[0];
   const compact=(await db.query('SELECT count(*) AS codes,coalesce(sum(village_count),0) AS rows FROM rticore_postal_lookup')).rows[0];
   if(Number(v.rows)!==counts.rows||Number(v.provinces)!==38||Number(v.postal_codes)!==counts.postalCodes||Number(compact.codes)!==counts.postalCodes||Number(compact.rows)!==counts.rows)throw Error('Imported coverage mismatch');
-  await db.query("INSERT INTO rticore_postal_import_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[version,counts.rows,counts.provinces,counts.postalCodes]);
+  await db.query("INSERT INTO rticore_postal_import_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[releaseVersion,counts.rows,counts.provinces,counts.postalCodes]);
   await db.query('COMMIT');
-  console.log(JSON.stringify({result:'staging-import-committed',...counts,checksum}));
+  console.log(JSON.stringify({result:scope+'-import-committed',...counts,checksum,crosswalkHash,releaseVersion}));
  }catch(e){await db.query('ROLLBACK');throw e;}finally{await db.end();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Postal import failed closed; inspect privately. No success receipt issued.');process.exitCode=1;});
