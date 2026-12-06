@@ -27,3 +27,14 @@ test('inbox checks verified Finance role, assignment and both receipt scope fiel
 });
 
 test('separate commands derive actor from session, require version and origin; never combine approve and post',()=>{const s=fs.readFileSync('src/app/api/finance/cams-inbox/route.ts','utf8');assert.match(s,/bind\(TENANT,config.entity,config.source,receiptId,email,action,expectedVersion/);assert.match(s,/!strictMutationRequestOriginAllowed\(req\)/);assert.doesNotMatch(s,/CAMS_JOURNAL_APPROVED_POSTED/);});
+
+test('CAMS receiver receipt reads constrain idempotency key, source tenant and legal entity in SQL',()=>{
+ const s=fs.readFileSync('src/app/api/finance/cams-docking/route.ts','utf8');
+ assert.match(s,/WHERE idempotency_key=\? AND source_tenant_id=\? AND legal_entity_id=\?/);
+ assert.match(s,/\.bind\(key,source,entity\)\.first<Receipt>/);
+ assert.equal((s.match(/load\(db,e\.idempotencyKey,source,entity\)/g)||[]).length,2);
+ assert.match(s,/load\(db,key,source,entity\)/);
+ assert.doesNotMatch(s,/SELECT \* FROM rticore_cams_finance_inbox/);
+ assert.match(s,/ON CONFLICT DO NOTHING/);
+ assert.match(s,/if\(!saved\|\|saved\.source_tenant_id!==source\|\|saved\.legal_entity_id!==entity/);
+});
