@@ -1,11 +1,12 @@
 // RTICORE CyberBusiness 360 Formatting Utilities
 
 export function formatIDR(amount: number): string {
-  if (isNaN(amount) || amount === null || amount === undefined) return 'Rp 0';
+  if (isNaN(amount) || amount === null || amount === undefined) return 'Rp 0,00';
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
-    maximumFractionDigits: 0,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(amount);
 }
 
