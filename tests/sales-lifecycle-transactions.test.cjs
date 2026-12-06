@@ -144,3 +144,13 @@ test('Sales API derives FX IDR, persists snapshot and rejects unauthorized or st
   assert.ok([400,422].includes(invalid.status));assert.equal(d.deal().estimated_value_idr,value);
  }finally{d.close();}
 });
+
+test('clipboard parsing accepts Rupiah and rejects ambiguous imported monetary strings',()=>{
+ const {parseMoneyPaste,validateEstimateFX}=require('../src/lib/transaction-money.ts');
+ assert.equal(parseMoneyPaste('Rp 90.090.000,00',0),'90090000');
+ assert.equal(parseMoneyPaste('90.090.000,25',2),'90090000.25');
+ assert.equal(parseMoneyPaste('90090000',0),'90090000');
+ for(const raw of ['1,000.25','10.25','1.00.000','Rp -10.000','1e6'])assert.equal(parseMoneyPaste(raw,2),null);
+ const fx={currency:'USD',amount:'10.25',rate:'16000',rate_date:'2026-12-06',rate_source:'UAT'};
+ assert.throws(()=>validateEstimateFX({...fx,rate_source:{unexpected:true}}));
+});

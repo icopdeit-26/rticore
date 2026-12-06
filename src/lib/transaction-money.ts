@@ -19,6 +19,12 @@ export function parseMoneyInput(display:string,decimals=2):string|null{
  if(fraction!==undefined&&fraction.length>decimals)return null;
  return integer.replace(/^0+(?=\d)/,'')+(fraction===undefined?'':'.'+fraction);
 }
+// Clipboard values must have valid Indonesian grouping; do not reinterpret US decimals.
+export function parseMoneyPaste(text:string,decimals=2):string|null{
+ const value=text.trim().replace(/^Rp\s*/i,'');
+ if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/.test(value))return null;
+ return parseMoneyInput(value,decimals);
+}
 export function formatMoney(value:number|string,currency:Currency='IDR'){
  const n=Number(value);if(!Number.isFinite(n))return '—';
  return new Intl.NumberFormat('id-ID',{style:'currency',currency,minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
@@ -37,9 +43,9 @@ export function validateEstimateFX(input:unknown):{snapshot:EstimateFX;idr:numbe
  const rate=decimalUnits(x.rate,6);
  if(amount<=0n||rate<=0n||rate>10000000000000n)throw Error('Nominal dan kurs wajib positif dan valid');
  if(x.currency==='IDR'&&rate!==1000000n)throw Error('Kurs Rupiah wajib 1');
- const date=String(x.rate_date||'');
+ const date=typeof x.rate_date==='string'?x.rate_date:'';
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error('Tanggal kurs tidak valid');
- const source=String(x.rate_source||'').trim();
+ const source=typeof x.rate_source==='string'?x.rate_source.trim():'';
  if(!source||source.length>120)throw Error('Sumber kurs wajib diisi');
  const divisor=10n**BigInt(minor+6);
  const idr=(amount*rate+divisor/2n)/divisor;
