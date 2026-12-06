@@ -14,7 +14,9 @@ export function parseMoneyInput(display:string,decimals=2):string|null{
  if(value==='')return '';
  if(!/^\d+(,\d*)?$/.test(value))return null;
  const [integer,fraction]=value.split(',');
- if(integer.length>15||fraction!==undefined&&(decimals===0||fraction.length>decimals))return null;
+ if(integer.length>15)return null;
+ if(decimals===0&&fraction!==undefined){if(!/^0{1,2}$/.test(fraction))return null;return integer.replace(/^0+(?=\d)/,'');}
+ if(fraction!==undefined&&fraction.length>decimals)return null;
  return integer.replace(/^0+(?=\d)/,'')+(fraction===undefined?'':'.'+fraction);
 }
 export function formatMoney(value:number|string,currency:Currency='IDR'){
