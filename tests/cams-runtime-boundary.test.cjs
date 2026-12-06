@@ -79,3 +79,22 @@ test('CAMS scoped transaction discards connection on uncertain BEGIN, COMMIT or 
   const p=camsPool(opts);await assert.rejects(executeCamsScopedTransaction(p.pool,camsScope,camsScope,async()=>true,async query=>query('WORK')),/injected failure/);assert.ok(p.released instanceof Error);
  }
 });
+
+const {camsScopedRehearsalAllowed}=require('../src/lib/cams-runtime-boundary.ts');
+test('scoped CAMS rehearsal only permits explicit disposable local PostgreSQL',()=>{
+ const local={...host,NODE_ENV:'test',RTICORE_RUNTIME:undefined,RTICORE_LOCAL_MODE:'1',DATABASE_URL:'postgresql://cams_ci:synthetic@127.0.0.1:5432/cams_docking_ci',CAMS_FINANCE_SCOPED_REHEARSAL:'true'};
+ assert.equal(camsScopedRehearsalAllowed(local),true);
+ for(const patch of [{...host,CAMS_FINANCE_SCOPED_REHEARSAL:'true'},{NODE_ENV:'production'},{CAMS_FINANCE_SCOPED_REHEARSAL:'false'},{CAMS_FINANCE_DOCKING_ENABLED:'false'},{RTICORE_DB_ENGINE:'sqlite'},{DATABASE_URL:'postgresql://cams_ci@remote.invalid:5432/cams_docking_ci'},{DATABASE_URL:'postgresql://cams_ci@127.0.0.1:5432/neondb'},{DATABASE_URL:'postgresql://owner@127.0.0.1:5432/cams_docking_ci'},{DATABASE_URL:'postgresql://cams_ci@127.0.0.1:5432/cams_docking_ci?host=remote.invalid'},{PGSERVICE:'other'},{PGHOSTADDR:'10.0.0.1'}])assert.equal(camsScopedRehearsalAllowed({...local,...patch}),false);
+});
+test('CAMS rehearsal receiver wraps both methods and rechecks service identity and entity in one transaction',()=>{
+ const s=fs.readFileSync('src/app/api/finance/cams-docking/route.ts','utf8');
+ assert.equal((s.match(/return await withDockingDB\(req,ctx,async db=>/g)||[]).length,2);
+ assert.match(s,/if\(!camsScopedRehearsalAllowed\(process.env\)\)throw new DockingError/);
+ assert.match(s,/executeLocalCamsRehearsal\(\{tenant:TENANT,source:ctx.source,entity:ctx.entity\}/);
+ assert.match(s,/await query\("SELECT id FROM rticore_erp_org_units WHERE tenant_id=\$1 AND id=\$2 AND kind='legal_entity' AND active=1"/);
+ const db=fs.readFileSync('src/lib/postgres-db.ts','utf8');
+ assert.match(db,/if\(!exec.camsScope\)throw Error/);
+ assert.match(db,/id.rows\[0\].db!=='cams_docking_ci'/);
+ assert.match(db,/new PostgresPrepared\(this.sql, args,this.scopedQuery\)/);
+ assert.match(db,/prepare:sql=>new PostgresPrepared\(sql,\[\],query\)/);
+});

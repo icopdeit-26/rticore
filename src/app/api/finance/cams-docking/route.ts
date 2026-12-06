@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { getLocalPostgresDB } from '@/lib/postgres-db';
-import { camsDatabaseMode } from '@/lib/cams-runtime-boundary';
+import { getLocalPostgresDB,executeLocalCamsRehearsal } from '@/lib/postgres-db';
+import { camsDatabaseMode,camsScopedRehearsalAllowed } from '@/lib/cams-runtime-boundary';
 import { TENANT } from '@/lib/sales-workflow';
 import { readBoundedJSON, RequestBodyError } from '@/lib/bounded-json';
 import { DockingError, journalEnvelope,envelopeHash,minorUnits,validToken,lineSignature,independentPostingEvidence,serviceRequestContextAllowed,validJournalIdempotencyKey } from '@/lib/cams-journal-contract';
@@ -21,6 +21,17 @@ function context(req:Request){
  try{costMap=JSON.parse(process.env.CAMS_FINANCE_COST_CENTER_MAP_JSON||'{}');if(!costMap||typeof costMap!=='object'||Array.isArray(costMap))throw Error();}catch{throw new DockingError('COST_CENTER_MAPPING_INVALID',503);}
  return {db:getLocalPostgresDB(),source,entity,map,costMap};
 }
+// Service identity and mapping were checked before reaching this wrapper.
+// Recheck inside the disposable scoped transaction; do not fall back when opted in.
+async function withDockingDB<T>(req:Request,ctx:ReturnType<typeof context>,work:(db:ReturnType<typeof getLocalPostgresDB>)=>Promise<T>){
+ if(process.env.CAMS_FINANCE_SCOPED_REHEARSAL!=='true')return work(ctx.db);
+ if(!camsScopedRehearsalAllowed(process.env))throw new DockingError('SCOPED_REHEARSAL_UNAVAILABLE',503);
+ return executeLocalCamsRehearsal({tenant:TENANT,source:ctx.source,entity:ctx.entity},async query=>{
+  if(!camsScopedRehearsalAllowed(process.env)||!serviceRequestContextAllowed(req.headers)||!validToken(req.headers.get('authorization'),process.env.CAMS_FINANCE_SERVICE_TOKEN)||ctx.source!==process.env.CAMS_FINANCE_SOURCE_TENANT_ID||ctx.entity!==process.env.CAMS_FINANCE_LEGAL_ENTITY_ID)return false;
+  const legal=await query("SELECT id FROM rticore_erp_org_units WHERE tenant_id=$1 AND id=$2 AND kind='legal_entity' AND active=1",[TENANT,ctx.entity]);
+  return legal.rows.length===1;
+ },work);
+}
 function err(e:unknown){return e instanceof DockingError?reply({ok:false,code:e.code},e.status):e instanceof RequestBodyError?reply({ok:false,code:'INVALID_BODY'},e.status):reply({ok:false,code:'DOCKING_UNAVAILABLE'},503);}
 function receipt(r:Receipt,status='received',remoteJournalId:string|null=null){return {ok:true,receiptId:r.id,tenantId:r.source_tenant_id,journalId:r.source_journal_id,idempotencyKey:r.idempotency_key,payloadHash:r.payload_hash,status,remoteJournalId};}
 async function load(db:ReturnType<typeof getLocalPostgresDB>,key:string,source:string,entity:string){return db.prepare('SELECT id,source_tenant_id,source_journal_id,idempotency_key,payload_hash,legal_entity_id,period_code,mapped_lines_json FROM rticore_cams_finance_inbox WHERE idempotency_key=? AND source_tenant_id=? AND legal_entity_id=?').bind(key,source,entity).first<Receipt>();}
@@ -31,8 +42,9 @@ async function draftReceipt(db:ReturnType<typeof getLocalPostgresDB>,r:Receipt){
 }
 export async function POST(req:Request){
  try{
-  const {db,source,entity,map,costMap}=context(req);const e=journalEnvelope(await readBoundedJSON(req,128000));
+  const ctx=context(req);const {source,entity,map,costMap}=ctx;const e=journalEnvelope(await readBoundedJSON(req,128000));
   if(e.tenantId!==source)throw new DockingError('TENANT_MISMATCH',403);
+  return await withDockingDB(req,ctx,async db=>{
   const hash=envelopeHash(e),prior=await load(db,e.idempotencyKey,source,entity);
   if(prior){if(prior.source_tenant_id!==source||prior.legal_entity_id!==entity||prior.source_journal_id!==e.journalId||prior.payload_hash!==hash)throw new DockingError('IDEMPOTENCY_CONFLICT',409);return reply(await draftReceipt(db,prior));}
   const legal=await db.prepare("SELECT id FROM rticore_erp_org_units WHERE tenant_id=? AND id=? AND kind='legal_entity' AND active=1").bind(TENANT,entity).first();if(!legal)throw new DockingError('LEGAL_ENTITY_INVALID',409);
@@ -56,6 +68,7 @@ export async function POST(req:Request){
   await db.prepare('INSERT INTO rticore_cams_finance_inbox(id,source_tenant_id,source_journal_id,idempotency_key,payload_hash,legal_entity_id,period_code,payload_json,mapped_lines_json) VALUES(?,?,?,?,?,?,?,CAST(? AS jsonb),CAST(? AS jsonb)) ON CONFLICT DO NOTHING').bind(randomUUID(),source,e.journalId,e.idempotencyKey,hash,entity,e.period,JSON.stringify(e),JSON.stringify(mapped)).run();
   const saved=await load(db,e.idempotencyKey,source,entity);if(!saved||saved.source_tenant_id!==source||saved.legal_entity_id!==entity||saved.source_journal_id!==e.journalId||saved.payload_hash!==hash)throw new DockingError('IDEMPOTENCY_CONFLICT',409);
   return reply(await draftReceipt(db,saved),201);
+  });
  }catch(e){return err(e);}
 }
 // Read back the persisted status for both GET and idempotent POST replay.
@@ -71,8 +84,10 @@ async function currentReceipt(db:ReturnType<typeof getLocalPostgresDB>,r:Receipt
  return receipt(r,matches?'reconciled':'mismatch',j.id);
 }
 export async function GET(req:Request){
- try{const {db,source,entity}=context(req);const params=new URL(req.url).searchParams,key=params.get('idempotencyKey');if(params.getAll('idempotencyKey').length!==1||[...params.keys()].some(k=>k!=='idempotencyKey')||!key||!validJournalIdempotencyKey(key))throw new DockingError('INVALID_IDEMPOTENCY');
+ try{const ctx=context(req);const {source,entity}=ctx;const params=new URL(req.url).searchParams,key=params.get('idempotencyKey');if(params.getAll('idempotencyKey').length!==1||[...params.keys()].some(k=>k!=='idempotencyKey')||!key||!validJournalIdempotencyKey(key))throw new DockingError('INVALID_IDEMPOTENCY');
+ return await withDockingDB(req,ctx,async db=>{
  const r=await load(db,key,source,entity);if(!r||r.source_tenant_id!==source||r.legal_entity_id!==entity)throw new DockingError('RECEIPT_NOT_FOUND',404);
  return reply(await currentReceipt(db,r));
+ });
  }catch(e){return err(e);}
 }
