@@ -90,3 +90,15 @@ test('isolated PostgreSQL enrollment, concurrent TOTP replay, session revocation
  assert.equal(audit.length,3);assert.ok(audit.every(x=>x.actor_email===email&&x.summary===target));
  }finally{delete process.env.RTICORE_IAM_ENCRYPTION_KEY;await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('business login and administrator step-up explain local TOTP generation, not email delivery',()=>{
+ const login=fs.readFileSync('src/components/auth/BusinessLoginPanel.tsx','utf8');
+ const admin=fs.readFileSync('src/components/admin/AdminIamPanel.tsx','utf8');
+ assert.match(login,/tidak dikirim melalui email atau SMS/);
+ assert.match(login,/setiap 30 detik/);
+ assert.match(login,/tanggal dan waktu otomatis/);
+ assert.match(admin,/bukan email atau SMS/);
+ assert.match(admin,/tidak dapat digunakan ulang/);
+ assert.match(login,/autoComplete="one-time-code"/);
+ assert.match(admin,/autoComplete="one-time-code"/);
+});
