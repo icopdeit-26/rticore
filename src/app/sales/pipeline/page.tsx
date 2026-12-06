@@ -10,7 +10,9 @@ import {StandardCustomerChoice} from '@/components/sales/StandardCustomerChoice'
 import {ManagedOptionSelect} from '@/components/sales/ManagedOptionSelect';
 import {CompactSelect} from '@/components/ui/CompactSelect';
 import type {JourneyGate} from '@/lib/sales-journey';
-import {errorText,readApiJSON,rupiah} from '@/lib/client-api';
+import {MoneyInput,TransactionMoneyFields,idrEstimate} from '@/components/ui/TransactionMoneyFields';
+import {readEstimateFX,stripEstimateFX,validateEstimateFX,formatMoney,type EstimateFX} from '@/lib/transaction-money';
+import {errorText,readApiJSON} from '@/lib/client-api';
 import ProductScopingEstimator from '@/components/sales/ProductScopingEstimator';
 import {deliveryProfile,productsForFamily,SCOPING_ESTIMATE_KEYS,ALWAYS_VISIBLE} from '@/lib/product-delivery-profile';
 import {SCOPING_DEFINITIONS,type ScopingService} from '@/lib/scoping-service-options';
@@ -22,7 +24,7 @@ type Detail={deal:SalesDeal;account:SalesAccount;boqs:{id:string;quotation_numbe
  originLead:{lead_id:string;lead_number:string;source:string;campaign:string}|null;
  history:{action:string;from_stage:string|null;to_stage:string|null;actor_email:string;created_at:string}[];
  activities:{kind:string;subject:string;detail:string;created_at:string}[];journey:JourneyGate[];role:string;identityEmail:string};
-const money=(v:number)=>rupiah(v);
+const money=(v:number)=>formatMoney(v);
 const ACTIVITY_KINDS:[string,string][]=[['call','Telepon'],['email','Email'],['meeting','Meeting'],['follow_up','Follow-up'],['tender','Tender'],['note','Catatan']];
 const DOCUMENT_KINDS:[string,string][]=[['boq','BoQ'],['quotation','Quotation'],['customer_registration','Registrasi Customer'],['project_form','Form Project'],['sales_handover','Sales Handover'],['loss_analysis','Analisis Lost']];
 const inputClass='mt-1.5 min-h-11 w-full min-w-0 scroll-mt-28 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base font-normal text-slate-900 outline-none transition-shadow placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500 sm:text-sm';
@@ -57,6 +59,7 @@ function FormFields({fields,values,onUpdate,onPatch,readOnly,compactLabels=false
    value={values[key]||''} onChange={value=>onUpdate(key,value)}
    options={[{value:'',label:'— Pilih —'},...listSelect[key].map(v=>({value:v,label:v}))]}
    searchable={listSelect[key].length>=10}/>:
+  key==='po_amount_before_vat'?<MoneyInput label={label+' (IDR)'} decimals={2} className={fieldClass} disabled={readOnly?.(key)} value={values[key]||''} onChange={v=>onUpdate(key,v)}/>:
   areaKeys.has(key)?<textarea rows={2} className={fieldClass+' resize-y'} disabled={readOnly?.(key)} placeholder={placeholders?.[key]} value={values[key]||''} onChange={e=>onUpdate(key,e.target.value)}/>:
   <input aria-label={label} className={fieldClass} disabled={readOnly?.(key)} type={key.endsWith('_date')||['expected_closing_date','next_action_at','quotation_sent_at','quotation_valid_until'].includes(key)?'date':key.endsWith('_email')?'email':key.includes('phone')?'tel':key.includes('amount')||key==='quotation_valid_days'?'number':'text'} value={values[key]||''} placeholder={placeholders?.[key]||(key.endsWith('_phone')?'Contoh: +62 812 3456 7890':key.endsWith('_email')?'nama@perusahaan.co.id':undefined)} onChange={e=>onUpdate(key,e.target.value)}/>}
  {isEmpty&&<span className="mt-1 block text-[11px] font-normal text-red-600">Belum diisi</span>}
@@ -184,7 +187,8 @@ export default function SalesPipelinePage(){
  const [accountFields,setAccountFields]=useState<SalesFields>({});
  const [customerId,setCustomerId]=useState('');
  const [dealTitle,setDealTitle]=useState('');
- const [amount,setAmount]=useState('');
+ const [estimate,setEstimate]=useState<EstimateFX>(()=>idrEstimate());
+ const setAmount=(value:string)=>setEstimate(idrEstimate(value===''?'':String(Math.round(Number(value)))));
  const [dealFields,setDealFields]=useState<SalesFields>({});
  const [message,setMessage]=useState('');
  const [accountFeedback,setAccountFeedback]=useState<{text:string;error:boolean}|null>(null);
@@ -206,8 +210,8 @@ export default function SalesPipelinePage(){
   if(!id)return;
   try{
    const v=await request('GET','/api/sales?entity=details&id='+encodeURIComponent(id));
-   setDetail(v as Detail);setDealTitle(v.deal.title);setAmount(String(v.deal.estimated_value));
-   setDealFields(v.deal.fields);setAccountName(v.account.legal_name);setAccountFields(v.account.fields);
+   setDetail(v as Detail);setDealTitle(v.deal.title);setEstimate(readEstimateFX(v.deal.fields,v.deal.estimated_value)||idrEstimate(String(v.deal.estimated_value)));
+   setDealFields(stripEstimateFX(v.deal.fields));setAccountName(v.account.legal_name);setAccountFields(v.account.fields);
    setSelectedId(id);setTab('details');
   }catch(e){setMessage(errorText(e,'Detail Opportunity gagal dimuat.'));}
  },[]);
@@ -237,14 +241,17 @@ export default function SalesPipelinePage(){
    setAccountFeedback({text:errorText(error,'Customer Account gagal disimpan.'),error:true});
   }finally{setBusy(false);}
  };
- const saveDeal=()=>void run(()=>request('POST','/api/sales',{entity:'deal',company_id:customerId,title:dealTitle,estimated_value:Number(amount),fields:dealFields}),'Opportunity terdaftar pada pipeline.');
+ const saveDeal=()=>{let amount:number;try{amount=validateEstimateFX(estimate).idr;}catch(e){setMessage(errorText(e,'Nominal atau kurs tidak valid'));return;}
+  void run(()=>request('POST','/api/sales',{entity:'deal',company_id:customerId,title:dealTitle,estimated_value:amount,estimate_fx:estimate,fields:dealFields}),'Opportunity terdaftar pada pipeline.');};
  const updateAccount=()=>detail&&void run(()=>request('PATCH','/api/sales',{entity:'account',id:detail.account.id,legal_name:accountName,fields:synchronizeBillingAddress(accountFields)}),'Registrasi pelanggan diperbarui.',selectedId);
  const updateDeal=()=>{if(!detail)return;
   // Presales submits only modified technical fields; never quote/PO/commercial fields.
   const changes=Object.fromEntries(Object.entries(dealFields).filter(([k,v])=>v!==(detail.deal.fields[k]||'')));
   if(role==='presales'&&!Object.keys(changes).some(k=>PRESALES_FIELDS.has(k))){setMessage('Tidak ada perubahan teknis yang perlu disimpan.');return;}
+  let amount=detail.deal.estimated_value;
+  if(role!=='presales'){try{amount=validateEstimateFX(estimate).idr;}catch(e){setMessage(errorText(e,'Nominal atau kurs tidak valid'));return;}}
   const payload=role==='presales'?{entity:'deal',id:selectedId,flow_version:detail.deal.flow_version,fields:Object.fromEntries(Object.entries(changes).filter(([k])=>PRESALES_FIELDS.has(k)))}:
-    {entity:'deal',id:selectedId,flow_version:detail.deal.flow_version,title:dealTitle,estimated_value:Number(amount),fields:dealFields};
+    {entity:'deal',id:selectedId,flow_version:detail.deal.flow_version,title:dealTitle,estimated_value:amount,estimate_fx:estimate,fields:dealFields};
   void run(()=>request('PATCH','/api/sales',payload),'Detail opportunity diperbarui. Verifikasi PO lama dibatalkan jika ada.',selectedId);
  };
  const transition=(stage:SalesStage)=>void run(()=>request('PATCH','/api/sales',{entity:'transition',id:selectedId,flow_version:detail?.deal.flow_version,stage}),'Tahap berubah menjadi '+stageLabel(stage),selectedId);
@@ -310,7 +317,7 @@ export default function SalesPipelinePage(){
   <label className="block text-xs font-bold">Pelanggan Terdaftar *<select className={inputClass} value={customerId} onChange={e=>setCustomerId(e.target.value)}>
    <option value="">Pilih pelanggan</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.legal_name} · {a.customer_number}</option>)}</select></label>
   <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Nama Proyek *<input className={inputClass} value={dealTitle} onChange={e=>setDealTitle(e.target.value)}/></label>
-  <label className="text-xs font-bold">Estimasi Nilai (IDR) *<input type="number" min="1" className={inputClass} value={amount} onChange={e=>setAmount(e.target.value)}/></label></div>
+  <TransactionMoneyFields label="Estimasi Nilai *" className={inputClass} value={estimate} onChange={setEstimate}/></div>
   <DealFieldSections values={dealFields} onUpdate={(k,v)=>setDealFields(f=>({...f,[k]:v}))}
    scoping={{clientSegment:accounts.find(a=>a.id===customerId)?.fields.client_tier,
     onPatch:patch=>setDealFields(f=>({...f,...patch})),onUseAsPipelineValue:v=>setAmount(String(v))}}/>
@@ -372,7 +379,7 @@ export default function SalesPipelinePage(){
   <section className="space-y-4 rounded-xl border bg-white p-4">
    <h3 className="text-sm font-bold">Sales Form • Discovery, Technical, Commercial, Negotiation & PO</h3>
    <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">Nama proyek<input className={inputClass} disabled={!mayMove} value={dealTitle} onChange={e=>setDealTitle(e.target.value)}/></label>
-   <label className="text-xs font-semibold">Nilai pipeline (IDR)<input type="number" className={inputClass} disabled={!mayMove} value={amount} onChange={e=>setAmount(e.target.value)}/></label></div>
+   <TransactionMoneyFields label="Nilai pipeline" className={inputClass} disabled={!mayMove} value={estimate} onChange={setEstimate}/></div>
    <DealFieldSections values={dealFields} readOnly={k=>!mayMove&&(role!=='presales'||!PRESALES_FIELDS.has(k))} onUpdate={(k,v)=>setDealFields(f=>({...f,[k]:v}))}
     scoping={{clientSegment:accountFields.client_tier,
      onPatch:patch=>setDealFields(f=>({...f,...patch})),onUseAsPipelineValue:mayMove?v=>setAmount(String(v)):undefined}}/>

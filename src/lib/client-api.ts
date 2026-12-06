@@ -22,5 +22,5 @@ export function errorText(error:unknown,fallback='Transaksi gagal'):string{
 
 /** Whole rupiah for display; forecast weighting can produce fractions. */
 export function rupiah(value:number,prefix='Rp '):string{
-  return prefix+Math.round(Number(value)||0).toLocaleString('id-ID');
+  return prefix+Math.round(Number(value)||0).toLocaleString('id-ID',{minimumFractionDigits:2,maximumFractionDigits:2});
 }
