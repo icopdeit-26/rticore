@@ -8,8 +8,9 @@ test('latest native command preflight is read-only and fails closed on missing i
  const commands=REQUIRED_NATIVE_COMMANDS.map(signature=>({signature,present:true}));
  const objects={boq:true,budget_index:true,feature_requests:true,feature_pending_index:true,jobs:true,jobs_due_index:true,job_recovery:true,recovery_pending_index:true,recovery_once_index:true,recovery_guard:true,feature_guard:true,journal_guard:true,workflow_guard:true};
  const definitions=expectedReviewDefinitions();
- const run=(a,b,d=definitions)=>checkNativeCompletion({query:async(sql,args)=>{assert.match(sql,/^SELECT/);return {rows:sql.includes('p.prosrc AS body')?d:args?a:[b]};}});
+ const run=(a,b,d=definitions,guard=[{valid:true}])=>checkNativeCompletion({query:async(sql,args)=>{assert.match(sql,/^SELECT/);return {rows:sql.includes('p.prosrc AS body')?d:sql.includes('AS valid')?guard:args?a:[b]};}});
  assert.equal((await run(commands,objects)).applied_ledger_verified,false);
+ for(const guard of [[],[{}],[{valid:false}],[{valid:'true'}],[{valid:true},{valid:true}]]) await assert.rejects(run(commands,objects,definitions,guard),/Finance role review trigger binding incomplete/);
  await assert.rejects(run(commands.slice(1),objects),/command inventory incomplete/);
  await assert.rejects(run(commands,objects,definitions.slice(1)),/definition mismatch/);
  for(const field of ['body','language','volatility','security_definer','config']){
