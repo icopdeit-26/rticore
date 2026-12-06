@@ -77,6 +77,10 @@ ai_concurrency original
 q -f tests/flexguard-product-terms-acceptance.sql
 # Persist a separate synthetic CAMS journal and audit trail before logical backup.
 q -f tests/wave09-recovery-posted-fixture.sql
+# Actual Next HTTP route, signed local session and disposable database. Never production.
+node --experimental-strip-types --test tests/cams-inbox-authenticated-http.test.mjs
+# Candidate RLS acceptance with a non-bypass role; transactional rollback, no persistent DDL.
+q -f tests/cams-inbox-rls-acceptance.sql
 mkdir -p artifacts/wave09
 fingerprint() {
  local target="$1" table count hash

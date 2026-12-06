@@ -81,6 +81,8 @@ async function ensureSchema(exec: QueryExecutor, schemaSQL: string): Promise<voi
 
 async function createExecutor(): Promise<QueryExecutor> {
   const hostinger = process.env.RTICORE_RUNTIME === 'hostinger';
+  const camsRehearsalRequested = process.env.CAMS_FINANCE_SCOPED_REHEARSAL === 'true';
+  if(camsRehearsalRequested&&!camsScopedRehearsalAllowed(process.env))throw Error('CAMS_SCOPED_REHEARSAL_UNAVAILABLE');
   const pgUrl = hostinger ? validateHostingerConfig(process.env).toString() : process.env.DATABASE_URL || process.env.POSTGRES_URL;
 
   if (pgUrl) {
@@ -106,6 +108,14 @@ async function createExecutor(): Promise<QueryExecutor> {
     };
     // Hosted schema changes are operator-controlled, not request-time DDL.
     if(hostinger){
+      await exec.query('SELECT 1 FROM rticore_members LIMIT 1');
+      return exec;
+    }
+    // Disposable rehearsal runs against the reviewed, pre-migrated CI schema.
+    // Never replay generated legacy triggers here: that would overwrite native guards (0056).
+    if(camsRehearsalRequested){
+      const id=await exec.query('SELECT current_database() AS db,current_user AS role,session_user AS login');
+      if(id.rows.length!==1||id.rows[0].db!=='cams_docking_ci'||id.rows[0].role!=='cams_ci'||id.rows[0].login!=='cams_ci')throw Error('CAMS_SCOPED_REHEARSAL_UNAVAILABLE');
       await exec.query('SELECT 1 FROM rticore_members LIMIT 1');
       return exec;
     }
