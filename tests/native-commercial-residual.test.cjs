@@ -282,6 +282,8 @@ test('COD-10 CAMS inbox rejects ambiguous selectors and distinguishes unavailabl
    if(n==='@/lib/boq-auth')return {privateHeaders:{'Cache-Control':'no-store'},authorizeBoQ:async()=>({ok:true,identity:{db,email:'review@example.invalid',role:'finance',rolePreview:false}})};
    if(n==='@/lib/cams-runtime-boundary')return {camsDatabaseMode:()=> 'hostinger',camsInboxScope:(_env,e)=>e==='entity-a'?{entity:e,source:'cams-a'}:null,camsReviewAllowed:()=>false};
    if(n==='@/lib/native-session')return nativeGuard({RTICORE_RUNTIME:'hostinger',RTICORE_PUBLIC_ORIGIN:'https://example.invalid'});
+   if(n==='@/lib/postgres-db')return {executeLocalCamsRehearsal:async()=>{throw Error('Hostinger fixture must not enter local rehearsal');}};
+   if(n==='@/lib/local-auth')return {emailFromLocalSession:async()=>{throw Error('Hostinger fixture must not read local session');},isLoopbackRequest:()=>false};
    if(n==='@/lib/cams-review-actions'||n==='@/lib/bounded-json')return {};
    if(n==='@/lib/sales-workflow')return {TENANT:'defendit360'};
    throw Error(n);
