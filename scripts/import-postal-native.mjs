@@ -44,6 +44,12 @@ if(!matches.length)throw Error('Kode pos regresi 42117 tidak ada di sumber; impo
 
 return rows;
 }
+// Coverage alone does not establish canonical administrative codes.
+export function assertCanonicalProductionCodes(rows){
+ const invalid=rows.filter(r=>!/^\d{2}\.\d{2}\.\d{2}\.\d{4}$/.test(r[0])||
+  r[0].slice(0,2)!==r[2]||r[0].slice(0,5)!==r[4]||r[0].slice(0,8)!==r[6]);
+ if(invalid.length)throw Error('Production postal reference contains '+invalid.length+' noncanonical region codes; approved reconciliation required');
+}
 export function resolveImportTarget(scope, checksum, env=process.env){
  if(!['staging','production'].includes(scope))throw Error('Invalid import scope');
  const production=scope==='production';
@@ -74,6 +80,7 @@ export async function main(){
  if(!rows.some(r=>r[1]==='40111'&&r[8].toLowerCase()==='braga'))throw Error('40111 regression missing');
  console.log(JSON.stringify({source,checksum,...counts,mode:scope||'validate-only'}));
  if(!scope)return;
+ if(scope==='production')assertCanonicalProductionCodes(rows);
  const {connectionString,expectedDb}=resolveImportTarget(scope,checksum);
  const {Client}=await import('pg');
  const db=new Client({connectionString,ssl:{rejectUnauthorized:true}});
