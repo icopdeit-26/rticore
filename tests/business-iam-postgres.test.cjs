@@ -127,3 +127,20 @@ test('optional email invitation adapter is disabled by default and distinguishes
   assert.match(route,/p\.recipient_confirmed!==true/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('password visibility controls preserve masked default, accessible toggle and IAM input contracts',()=>{
+ const control=fs.readFileSync('src/components/auth/PasswordVisibilityInput.tsx','utf8');
+ const login=fs.readFileSync('src/components/auth/BusinessLoginPanel.tsx','utf8');
+ const admin=fs.readFileSync('src/components/admin/AdminIamPanel.tsx','utf8');
+ assert.match(control,/useState\(false\)/);
+ assert.match(control,/type=\{revealed\?'text':'password'\}/);
+ assert.match(control,/const revealed=visible&&!disabled/);
+ assert.match(control,/type="button"/);
+ assert.match(control,/aria-pressed=\{revealed\}/);
+ assert.match(control,/Sembunyikan password/);
+ assert.match(control,/Tampilkan password/);
+ assert.match(login,/<PasswordVisibilityInput key=\{mode\}/);
+ assert.match(login,/autoComplete=\{mode==='enroll'\?'new-password':'current-password'\} required minLength=\{14\} maxLength=\{128\}/);
+ assert.match(admin,/<PasswordVisibilityInput key=\{action\}/);
+ assert.match(admin,/autoComplete="current-password"/);
+});
