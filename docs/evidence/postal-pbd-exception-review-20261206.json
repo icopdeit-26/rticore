@@ -1,0 +1,681 @@
+{
+  "status": "review_only_not_approved",
+  "source_blob": "182a51a9cf48935bedc1adca6d110d5659453cc1",
+  "reference_url": "https://github.com/cahyadsn/wilayah/blob/master/db/wilayah.sql",
+  "method": "Same regency and village type; normalized exact aliases or edit distance <=2. Includes assigned targets to expose conflicts. No automatic mapping.",
+  "official_reference": "https://peraturan.bpk.go.id/Details/322942/keputusan-mendagri-no-nomor-30022-2138-tahun",
+  "options": [
+    {
+      "row": {
+        "region_code": "PBD:92.01.08.2002",
+        "postal_code": "98441",
+        "regency_name": "Kabupaten Sorong",
+        "district_name": "Klamono",
+        "village_name": "Klamono (Klamano)",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.01.06.2002",
+          "name": "Klamono",
+          "district": "Klamono",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        },
+        {
+          "code": "96.01.06.2001",
+          "name": "Klawana",
+          "district": "Klamono",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.02.2007",
+          "name": "Klamak",
+          "district": "Beraur",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.14.2006",
+          "name": "Klasan",
+          "district": "Mariat",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.17.2002",
+          "name": "Klaforo",
+          "district": "Moisegen",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.19.2008",
+          "name": "Klawon",
+          "district": "Bagun",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.24.2005",
+          "name": "Klasman",
+          "district": "Malabotom",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.25.2002",
+          "name": "Klamne",
+          "district": "Konhir",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.30.2002",
+          "name": "Klawana",
+          "district": "Sayosa Timur",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.30.2004",
+          "name": "Klawon",
+          "district": "Sayosa Timur",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.01.08.2003",
+        "postal_code": "98441",
+        "regency_name": "Kabupaten Sorong",
+        "district_name": "Klamono",
+        "village_name": "Wariayau",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.01.06.2003",
+          "name": "Wariyau",
+          "district": "Klamono",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.01.08.2008",
+        "postal_code": "98441",
+        "regency_name": "Kabupaten Sorong",
+        "district_name": "Klamono",
+        "village_name": "Klalomon (Klamono)",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.01.06.2004",
+          "name": "Klalomon",
+          "district": "Klamono",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        },
+        {
+          "code": "96.01.06.2002",
+          "name": "Klamono",
+          "district": "Klamono",
+          "score": 0,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        },
+        {
+          "code": "96.01.15.2008",
+          "name": "Klatomok",
+          "district": "Klayili",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.17.2002",
+          "name": "Klaforo",
+          "district": "Moisegen",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.17.2006",
+          "name": "Klawoton",
+          "district": "Moisegen",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.19.2008",
+          "name": "Klawon",
+          "district": "Bagun",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.25.2002",
+          "name": "Klamne",
+          "district": "Konhir",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.01.30.2004",
+          "name": "Klawon",
+          "district": "Sayosa Timur",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.05.2001",
+        "postal_code": "98462",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Kepulauan Ayau",
+        "village_name": "Dorehkar (Doreker / Dorekar)",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.05.2001",
+          "name": "Dorehkar",
+          "district": "Ayau",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.05.2003",
+        "postal_code": "98462",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Kepulauan Ayau",
+        "village_name": "Yenkawir",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.05.2002",
+          "name": "Yenkawir",
+          "district": "Ayau",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.05.2006",
+        "postal_code": "98462",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Kepulauan Ayau",
+        "village_name": "Boiseran",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.05.2003",
+          "name": "Boiseran",
+          "district": "Ayau",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.05.2008",
+        "postal_code": "98462",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Kepulauan Ayau",
+        "village_name": "Yenkanfan",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.05.2005",
+          "name": "Yenkanfan",
+          "district": "Ayau",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.06.2001",
+        "postal_code": "98486",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Misool Timur",
+        "village_name": "Folley",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.06.2001",
+          "name": "Foley",
+          "district": "Misool Timur",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.08.2004",
+        "postal_code": "98476",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Waigeo Timur",
+        "village_name": "Yensener (Yesner)",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.08.2004",
+          "name": "Yensner",
+          "district": "Waigeo Timur",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        },
+        {
+          "code": "96.03.03.2003",
+          "name": "Yenbeser",
+          "district": "Waigeo Selatan",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.11.2009",
+        "postal_code": "98472",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Meos Mansar",
+        "village_name": "Sawandarek",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.11.2009",
+          "name": "Sauandarek",
+          "district": "Meos Mansar",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.13.2009",
+        "postal_code": "98485",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Misool Selatan",
+        "village_name": "Usaha Jaya",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.06.2003",
+          "name": "Usaha Jaya",
+          "district": "Misool Timur",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.14.2001",
+        "postal_code": "98467",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Warwarbomi",
+        "village_name": "Warmanai",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.13.2001",
+          "name": "Warwanai",
+          "district": "Warwarbomi",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.15.2002",
+        "postal_code": "98465",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Waigeo Barat Kepulauan",
+        "village_name": "Meosmanggara",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.14.2002",
+          "name": "Miosmanggara",
+          "district": "Waigeo Barat Kepulauan",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.17.2001",
+        "postal_code": "98481",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Kepulauan Sembilan",
+        "village_name": "Wejim Barat",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.16.2001",
+          "name": "Weijim Barat",
+          "district": "Kepulauan Sembilan",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.17.2002",
+        "postal_code": "98481",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Kepulauan Sembilan",
+        "village_name": "Wejim Timur",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.16.2002",
+          "name": "Weijim Timur",
+          "district": "Kepulauan Sembilan",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.17.2003",
+        "postal_code": "98481",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Kepulauan Sembilan",
+        "village_name": "Satukurano",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.16.2003",
+          "name": "Satokurano",
+          "district": "Kepulauan Sembilan",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.18.1003",
+        "postal_code": "98471",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Kota Waisai",
+        "village_name": "Bonwakir",
+        "village_kind": "Kelurahan"
+      },
+      "options": [
+        {
+          "code": "96.03.17.1003",
+          "name": "Bonkawir",
+          "district": "Kota Waisai",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.19.2003",
+        "postal_code": "98474",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Tiplol Mayalibit",
+        "village_name": "Arway",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.18.2003",
+          "name": "Arawai",
+          "district": "Tiplol Mayalibit",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        },
+        {
+          "code": "96.03.10.2005",
+          "name": "Awat",
+          "district": "Kofiau",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.24.2001",
+        "postal_code": "98461",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Ayau",
+        "village_name": "Abidon",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.23.2001",
+          "name": "Abidon",
+          "district": "Kepulauan Ayau",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.24.2002",
+        "postal_code": "98461",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Ayau",
+        "village_name": "Rutum",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.23.2002",
+          "name": "Rutum",
+          "district": "Kepulauan Ayau",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": false
+        },
+        {
+          "code": "96.03.07.2002",
+          "name": "Mutus",
+          "district": "Waigeo Barat",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.24.2003",
+        "postal_code": "98461",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Ayau",
+        "village_name": "Reni",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.23.2003",
+          "name": "Reni",
+          "district": "Kepulauan Ayau",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        },
+        {
+          "code": "96.03.05.2004",
+          "name": "Runi",
+          "district": "Ayau",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        },
+        {
+          "code": "96.03.13.2003",
+          "name": "Boni",
+          "district": "Warwarbomi",
+          "score": 2,
+          "primaryExact": false,
+          "sameDistrict": false,
+          "alreadyAssigned": true
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.05.24.2004",
+        "postal_code": "98461",
+        "regency_name": "Kabupaten Raja Ampat",
+        "district_name": "Ayau",
+        "village_name": "Meosbekwan",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.03.23.2004",
+          "name": "Meosbekwan",
+          "district": "Kepulauan Ayau",
+          "score": 0,
+          "primaryExact": true,
+          "sameDistrict": false,
+          "alreadyAssigned": false
+        }
+      ]
+    },
+    {
+      "row": {
+        "region_code": "PBD:92.09.02.2006",
+        "postal_code": "98371",
+        "regency_name": "Kabupaten Tambrauw",
+        "district_name": "Miyah",
+        "village_name": "Aibogia",
+        "village_kind": "Desa"
+      },
+      "options": [
+        {
+          "code": "96.04.02.2002",
+          "name": "Aibogiar",
+          "district": "Miyah",
+          "score": 1,
+          "primaryExact": false,
+          "sameDistrict": true,
+          "alreadyAssigned": false
+        }
+      ]
+    }
+  ]
+}
