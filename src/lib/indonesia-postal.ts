@@ -22,6 +22,24 @@ export async function assertPostalReferenceReady(db:D1DB){
  return meta.source_version;
 }
 export type PostalReferenceScope='national'|'limited';
+export function postalErrorCode(error:unknown):string{
+ const origin=error&&typeof error==='object'&&'cause' in error&&error.cause?error.cause:error;
+ const code=origin&&typeof origin==='object'&&'code' in origin?String(origin.code):'';
+ return /^[0-9A-Z]{5}$/.test(code)?code:'POSTAL_UNAVAILABLE';
+}
+export async function diagnosePostalReference(db:D1DB){
+ const checks:{stage:string;status:'pass'|'empty'|'error';code?:string}[]=[];
+ const probe=async(stage:string,run:()=>Promise<unknown>)=>{
+  try{const value=await run();checks.push({stage,status:value?'pass':'empty'});}
+  catch(error){checks.push({stage,status:'error',code:postalErrorCode(error)});}
+ };
+ await probe('national_ready',()=>db.prepare("SELECT source_version FROM rticore_postal_import_state WHERE singleton=1 AND status='ready' AND row_count>=80000 AND province_count=38 AND postal_count>0").first());
+ await probe('limited_reference',()=>db.prepare('SELECT 1 AS present FROM rticore_postal_verified_subset LIMIT 1').first());
+ await probe('suggestions_40111',async()=> (await searchPostalSuggestions(db,'40111')).length>0);
+ await probe('lookup_40111',async()=> (await findPostalAreasByCode(db,'40111')).length>0);
+ return checks;
+}
+
 const verifiedColumns='region_code,postal_code,province_code,province_name,regency_code,regency_name,district_code,district_name,village_name,village_kind';
 export async function getPostalReferenceScope(db:D1DB):Promise<PostalReferenceScope>{
  const meta=await db.prepare("SELECT source_version FROM rticore_postal_import_state WHERE singleton=1 AND status='ready' AND row_count>=80000 AND province_count=38 AND postal_count>0").first<{source_version:string}>();
@@ -30,7 +48,7 @@ export async function getPostalReferenceScope(db:D1DB):Promise<PostalReferenceSc
  try{
   const row=await db.prepare('SELECT 1 AS present FROM rticore_postal_verified_subset LIMIT 1').first<{present:number}>();
   if(row)return 'limited';
- }catch{/* absent on legacy deployment; fail closed */}
+ }catch(error){throw new Error('Referensi wilayah nasional belum siap. Hubungi Administrator.',{cause:error});}
  throw new Error('Referensi wilayah nasional belum siap. Hubungi Administrator.');
 }
 async function hasCompactPostalReference(db:D1DB):Promise<boolean>{

@@ -149,3 +149,36 @@ test('limited verified reference can look up and save only corroborated pairs',a
 test('national master takes precedence over limited reference',async()=>{
  assert.equal(await mod.exports.getPostalReferenceScope(referenceDb()),'national');
 });
+
+test('runtime diagnostics report limited reference and exact postcode results independently',async()=>{
+ const db={prepare(sql){
+  if(sql.includes('rticore_postal_import_state'))return {first:async()=>null};
+  if(sql.includes('SELECT 1 AS present FROM rticore_postal_verified_subset'))return {first:async()=>({present:1})};
+  if(sql.includes('rticore_postal_verified_subset'))return {bind(){return {all:async()=>({results:[area]})}}};
+  throw Error('Unexpected SQL');
+ }};
+ assert.deepEqual(await mod.exports.diagnosePostalReference(db),[
+  {stage:'national_ready',status:'empty'},
+  {stage:'limited_reference',status:'pass'},
+  {stage:'suggestions_40111',status:'pass'},
+  {stage:'lookup_40111',status:'pass'}
+ ]);
+});
+test('runtime diagnostics identify missing relation and do not leak underlying error text',async()=>{
+ const db={prepare(sql){
+  if(sql.includes('rticore_postal_import_state'))return {first:async()=>null};
+  return {first:async()=>{throw Object.assign(new Error('private connection details'),{code:'42P01'});}};
+ }};
+ const checks=await mod.exports.diagnosePostalReference(db);
+ assert.equal(checks[1].code,'42P01');
+ assert.equal(checks[2].code,'42P01');
+ assert.equal(checks[3].code,'42P01');
+ assert.ok(!JSON.stringify(checks).includes('private connection details'));
+ assert.equal(mod.exports.postalErrorCode({code:'secret value'}),'POSTAL_UNAVAILABLE');
+});
+test('runtime diagnostic route requires actual admin and does not expose connection string',()=>{
+ const route=fs.readFileSync('src/app/api/reference/postal/route.ts','utf8');
+ assert.match(route,/assignedRole!=='admin'/);
+ assert.match(route,/rolePreview/);
+ assert.match(route,/new URL\(process.env.DATABASE_URL\|\|''\).hostname/);
+});
