@@ -1,4 +1,5 @@
 'use client';
+import {PasswordVisibilityInput} from '@/components/auth/PasswordVisibilityInput';
 import {useState} from 'react';
 type Action='invite'|'cancel'|'sessions'|'reset';
 const labels:Record<Action,string>={invite:'Buat / perbarui token undangan',cancel:'Cabut undangan',sessions:'Cabut sesi pengguna',reset:'Reset password & MFA'};
@@ -30,7 +31,7 @@ export default function AdminIamPanel({email,role,active,status,expiresAt,onChan
    <p className="font-semibold">{labels[action]} — {email}</p>
    {action==='invite'&&<div className="space-y-2 text-xs"><label className="flex items-center gap-2"><input type="checkbox" checked={sendEmail} disabled={busy} onChange={e=>{setSendEmail(e.target.checked);setRecipientConfirmed(false);}}/> Kirim undangan aktivasi melalui email (jika layanan tersedia)</label>{sendEmail&&<label className="flex items-center gap-2"><input type="checkbox" checked={recipientConfirmed} disabled={busy} onChange={e=>setRecipientConfirmed(e.target.checked)}/> Saya telah memverifikasi identitas dan alamat email penerima.</label>}</div>}
    {action==='reset'&&<p>Reset mencabut kredensial dan seluruh sesi. Pengguna harus diundang kembali.</p>}
-   <label className="block">Password administrator<input className="block w-full rounded border p-2" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
+   <label className="block">Password administrator<PasswordVisibilityInput key={action} className="block min-h-11 w-full rounded border p-2" disabled={busy} autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
    <label className="block">Kode baru dari aplikasi autentikator administrator<input className="block w-full rounded border p-2" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/[^0-9]/g,'').slice(0,6))}/><span className="block text-xs text-slate-600">Gunakan kode berikutnya dari autentikator RTICORE, bukan email atau SMS. Kode yang sudah dipakai tidak dapat digunakan ulang.</span></label>
    <button type="button" className="rounded-lg bg-[#8b6d2d] px-4 py-2 text-white disabled:opacity-50" disabled={busy||!password||!/^\d{6}$/.test(otp)||(sendEmail&&!recipientConfirmed)} onClick={()=>void submit()}>{busy?'Memproses…':'Konfirmasi'}</button> <button type="button" disabled={busy} className={btn} onClick={()=>{setAction(null);setPassword('');setOtp('');}}>Batal</button>
   </div>}
