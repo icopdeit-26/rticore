@@ -31,6 +31,12 @@ test('V25.3 authenticated HTTP CAMS Inbox read, denial, approve and independent 
  try{
   const id=(await db.query('SELECT current_database() AS db,current_user AS role,session_user AS login')).rows[0];
   assert.deepEqual(id,{db:'cams_docking_ci',role:'cams_ci',login:'cams_ci'});
+  const guardFingerprint=async()=> (await db.query("SELECT pg_get_functiondef(p.oid) AS definition,t.tgenabled AS enabled FROM pg_proc p JOIN pg_trigger t ON t.tgfoid=p.oid WHERE p.oid='public.rticore_fin_role_review_fn()'::regprocedure AND t.tgrelid='public.rticore_finance_role_assignments'::regclass AND t.tgname='rticore_fin_role_review'")).rows;
+  const baselineGuard=await guardFingerprint();
+  assert.equal(baselineGuard.length,1);
+  assert.equal(baselineGuard[0].enabled,'O');
+  assert.match(baselineGuard[0].definition,/to_jsonb\(NEW\)/);
+
   const fixture=await db.query("INSERT INTO rticore_cams_finance_inbox(id,source_tenant_id,source_journal_id,idempotency_key,payload_hash,legal_entity_id,period_code,payload_json,mapped_lines_json) SELECT 'v253-http-receipt',source_tenant_id,'v253-http-journal','OUTBOX-JRN-v253-http',payload_hash,legal_entity_id,period_code,payload_json,mapped_lines_json FROM rticore_cams_finance_inbox WHERE id='cams-recovery-receipt'");
   assert.equal(fixture.rowCount,1);
   await db.query("SELECT cams_create_finance_draft('v253-http-receipt')");
@@ -57,6 +63,7 @@ test('V25.3 authenticated HTTP CAMS Inbox read, denial, approve and independent 
   assert.equal((await request('POST',poster,post)).status,409);
   const journal=(await db.query("SELECT status,reviewed_by,posted_by FROM rticore_gl_journals WHERE source_key='OUTBOX-JRN-v253-http'")).rows;
   assert.deepEqual(journal,[{status:'posted',reviewed_by:checker,posted_by:poster}]);
+  assert.deepEqual(await guardFingerprint(),baselineGuard,'HTTP startup must not overwrite reviewed native Finance trigger');
  }finally{
   if(child?.pid){try{process.kill(-child.pid,'SIGTERM');}catch{}}
   await db.end();
