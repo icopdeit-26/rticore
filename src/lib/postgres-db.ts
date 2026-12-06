@@ -4,6 +4,8 @@ import {executeAtomicBatch} from './postgres-atomic-batch';
 import {executeAuthorizedEntityBatch, type EntityScope} from './postgres-entity-scope';
 import {executePersonalReport,type ReportScope,type ReportCommand} from './postgres-report-scope';
 import fs from 'node:fs';
+import {executeCamsScopedTransaction,type CamsTransactionScope} from './postgres-cams-scope';
+import {camsScopedRehearsalAllowed} from './cams-runtime-boundary';
 import type { D1DB, D1Prepared } from './boq-auth';
 
 function normalizeRow(row: Record<string, unknown> | undefined | null): Record<string, unknown> | null {
@@ -51,7 +53,9 @@ export function translateSQLiteToPostgres(sql: string): string {
   return out;
 }
 
+type ScopedQuery=(sql:string,args?:unknown[])=>Promise<{rows:Record<string,unknown>[];rowCount?:number|null}>;
 type QueryExecutor = {
+  camsScope?: <T>(scope:CamsTransactionScope,expected:CamsTransactionScope,authorize:(query:ScopedQuery)=>Promise<boolean>,work:(query:ScopedQuery)=>Promise<T>)=>Promise<T>;
   personalReport?: (scope:ReportScope,command:ReportCommand)=>Promise<{rows:Record<string,unknown>[];rowCount?:number|null}>;
   entityBatch?: (scope:EntityScope, statements:{sql:string;args:unknown[]}[])=>Promise<{rows:Record<string,unknown>[];rowCount?:number|null}[]>;
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
@@ -93,6 +97,7 @@ async function createExecutor(): Promise<QueryExecutor> {
     };
     const pool = new pgMod.Pool({ connectionString: pgUrl, ...(hostinger ? {ssl: {rejectUnauthorized:true}, connectionTimeoutMillis:10000, max:5} : {}) });
     const exec: QueryExecutor = {
+      camsScope: (scope,expected,authorize,work) => executeCamsScopedTransaction(pool,scope,expected,authorize,work),
       query: (text, params) => pool.query(text, params),
       exec: (sql) => pool.query(sql),
       batch: (statements) => executeAtomicBatch(pool,statements),
@@ -190,27 +195,27 @@ class PostgresPrepared implements D1Prepared {
   public readonly sql: string;
   public args: (string | number | null)[] = [];
 
-  constructor(sql: string, args: (string | number | null)[] = []) {
+  constructor(sql: string, args: (string | number | null)[] = [], private readonly scopedQuery?:ScopedQuery) {
     this.sql = sql;
     this.args = args;
   }
 
   bind(...args: (string | number | null)[]): D1Prepared {
-    return new PostgresPrepared(this.sql, args);
+    return new PostgresPrepared(this.sql, args,this.scopedQuery);
   }
 
   async all<T = Record<string, unknown>>(): Promise<{ results: T[]; success: boolean }> {
-    const exec = await getExecutor();
+    const query=this.scopedQuery??(await getExecutor()).query;
     const pgSql = translateSQLiteToPostgres(this.sql);
-    const res = await exec.query(pgSql, this.args);
+    const res = await query(pgSql, this.args);
     const results = res.rows.map((r) => normalizeRow(r) as T);
     return { results, success: true };
   }
 
   async first<T = Record<string, unknown>>(column?: string): Promise<T | null> {
-    const exec = await getExecutor();
+    const query=this.scopedQuery??(await getExecutor()).query;
     const pgSql = translateSQLiteToPostgres(this.sql);
-    const res = await exec.query(pgSql, this.args);
+    const res = await query(pgSql, this.args);
     if (!res.rows.length) return null;
     const row = normalizeRow(res.rows[0]);
     if (column !== undefined) return (row ? row[column] : null) as T | null;
@@ -218,9 +223,9 @@ class PostgresPrepared implements D1Prepared {
   }
 
   async run(): Promise<{ success: boolean; meta?: { changes: number; last_row_id: number } }> {
-    const exec = await getExecutor();
+    const query=this.scopedQuery??(await getExecutor()).query;
     const pgSql = translateSQLiteToPostgres(this.sql);
-    const res = await exec.query(pgSql, this.args);
+    const res = await query(pgSql, this.args);
     return { success: true, meta: { changes: res.rowCount ?? 0, last_row_id: 0 } };
   }
 }
@@ -266,4 +271,20 @@ export async function executeNativePersonalReport(scope:ReportScope,command:Repo
  if(!exec.personalReport)throw Error('NATIVE_REPORT_SCOPE_UNAVAILABLE');
  const result=await exec.personalReport(scope,command);
  return {results:result.rows.map(normalizeRow),success:true};
+}
+
+/** Disposable scoped rehearsal adapter: no fallback to unscoped or worker execution. */
+export async function executeLocalCamsRehearsal<T>(scope:CamsTransactionScope,authorize:(query:ScopedQuery)=>Promise<boolean>,work:(db:D1DB)=>Promise<T>){
+ if(!camsScopedRehearsalAllowed(process.env))throw Error('CAMS_SCOPED_REHEARSAL_UNAVAILABLE');
+ const expected={tenant:'defendit360',source:process.env.CAMS_FINANCE_SOURCE_TENANT_ID??'',entity:process.env.CAMS_FINANCE_LEGAL_ENTITY_ID??''};
+ const exec=await getExecutor();
+ if(!exec.camsScope)throw Error('CAMS_SCOPED_REHEARSAL_UNAVAILABLE');
+ return exec.camsScope(scope,expected,async query=>{
+  const id=await query('SELECT current_database() AS db,current_user AS role,session_user AS login');
+  if(id.rows.length!==1||id.rows[0].db!=='cams_docking_ci'||id.rows[0].role!=='cams_ci'||id.rows[0].login!=='cams_ci')return false;
+  return authorize(query);
+ },query=>work({
+  prepare:sql=>new PostgresPrepared(sql,[],query),
+  async batch(){throw Error('CAMS_SCOPED_BATCH_UNAVAILABLE');}
+ }));
 }
