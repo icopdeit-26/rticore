@@ -385,3 +385,36 @@ test('Finance docking rejects malformed identity, event type and digest before S
  assert.equal(await exp.verifyFinancePayload({toString:()=>json},digest),false);
  assert.equal(await exp.verifyFinancePayload('{"amount":101}',digest),false);
 });
+
+
+test('V25 CAMS scoped Inbox denies stale identity before work and never falls back to unscoped database',async()=>{
+ const compile=path=>ts.transpileModule(fs.readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const runtime={};vm.runInNewContext(compile('src/lib/cams-runtime-boundary.ts'),{exports:runtime,URL});
+ const code=compile('src/app/api/finance/cams-inbox/route.ts');
+ const email='review@example.invalid';
+ function scoped({signedEmail=email,assignedRole='finance',eligible=true,loopback=true,envPatch={}}={}){
+  const exports={},calls={transactions:0,auth:0,work:0,fallback:0,denied:0};
+  const env={NODE_ENV:'test',RTICORE_LOCAL_MODE:'1',RTICORE_DB_ENGINE:'postgres',DATABASE_URL:'postgresql://cams_ci:synthetic@127.0.0.1:5432/cams_docking_ci',CAMS_FINANCE_DOCKING_ENABLED:'true',CAMS_FINANCE_SCOPED_REHEARSAL:'true',CAMS_FINANCE_SOURCE_TENANT_ID:'source-a',CAMS_FINANCE_LEGAL_ENTITY_ID:'entity-a',...envPatch};
+  const db={prepare:sql=>({bind:(...args)=>({all:async()=>({success:true,results:sql.includes('FROM rticore_finance_role_assignments')?[{finance_role:'financial_controller'}]:[]})})})};
+  vm.runInNewContext(code,{exports,URL,Response,process:{env},require:n=>{
+   if(n==='@/lib/boq-auth')return {privateHeaders:{'Cache-Control':'no-store'},authorizeBoQ:async()=>({ok:true,identity:{email,role:'finance',assignedRole,rolePreview:false,db:{prepare:()=>{calls.fallback++;throw Error('UNSCOPED_FALLBACK');}}}})};
+   if(n==='@/lib/cams-runtime-boundary')return runtime;
+   if(n==='@/lib/local-auth')return {emailFromLocalSession:async()=>signedEmail,isLoopbackRequest:()=>loopback};
+   if(n==='@/lib/postgres-db')return {executeLocalCamsRehearsal:async(scope,authorize,work)=>{
+    calls.transactions++;assert.equal(scope.tenant,'defendit360');assert.equal(scope.source,'source-a');assert.equal(scope.entity,'entity-a');
+    const permitted=await authorize(async(sql,args)=>{calls.auth++;assert.equal(args.join('|'),email+'|finance|defendit360|entity-a');assert.match(sql,/m.active=1/);assert.match(sql,/a.status='approved'/);return {rows:eligible?[{}]:[]};});
+    if(!permitted){calls.denied++;throw Error('SCOPE_DENIED');}
+    calls.work++;return work(db);
+   }};
+   if(n==='@/lib/native-session'||n==='@/lib/cams-review-actions'||n==='@/lib/bounded-json')return {};
+   if(n==='@/lib/sales-workflow')return {TENANT:'defendit360'};
+   throw Error(n);
+  }});
+  return {calls,get:()=>exports.GET(new Request('http://127.0.0.1/api/finance/cams-inbox')),post:()=>exports.POST(new Request('http://127.0.0.1/api/finance/cams-inbox',{method:'POST'}))};
+ }
+ for(const patch of [{signedEmail:'other@example.invalid'},{assignedRole:'sales'},{eligible:false},{loopback:false},{envPatch:{DATABASE_URL:'postgresql://cams_ci@remote.invalid:5432/cams_docking_ci'}}]){
+  const f=scoped(patch);assert.equal((await f.get()).status,503);assert.equal(f.calls.work,0);assert.equal(f.calls.fallback,0);
+ }
+ const ok=scoped();const response=await ok.get();assert.equal(response.status,200);assert.deepEqual((await response.json()).receipts,[]);assert.equal(ok.calls.transactions,1);assert.equal(ok.calls.auth,1);assert.equal(ok.calls.work,1);assert.equal(ok.calls.fallback,0);
+ const host=scoped({envPatch:{RTICORE_RUNTIME:'hostinger',RTICORE_LOCAL_MODE:'0',CAMS_FINANCE_REVIEW_ENABLED:'true'}});assert.equal((await host.post()).status,503);assert.equal(host.calls.transactions,0);assert.equal(host.calls.fallback,0);
+});
