@@ -3,6 +3,8 @@ import React,{useEffect,useState} from 'react';
 import {defaultBoqService} from '@/lib/sales-workflow';
 import {SCOPING_SERVICE_TYPES} from '@/lib/scoping-service-options';
 import {CompactSelect} from '@/components/ui/CompactSelect';
+import {MoneyInput,NumericMoneyInput} from '@/components/ui/TransactionMoneyFields';
+import {formatMoney} from '@/lib/transaction-money';
 import {errorText,readApiJSON} from '@/lib/client-api';
 type Item={description:string;quantity:number;unit:string;unit_price:number;service_type:string};
 type Catalog={sku:string;category:string;description:string;unit:string;license_status:string};
@@ -107,7 +109,7 @@ export default function BoQPage(){
   </header>{msg&&<p role="status" className="rounded-lg border border-blue-200 p-3 text-xs">{msg}</p>}
   <div className="grid gap-4 lg:grid-cols-[240px_1fr]"><aside className="space-y-2">
    <p className="text-xs font-bold">BoQ Tersimpan</p>{list.length===0?<p className="text-xs text-slate-500">Belum ada transaksi</p>:list.map(x=><button key={x.id} onClick={()=>choose(x)}
-   className="block w-full rounded-lg border bg-white p-3 text-left text-xs"><b>{x.customer_name}</b><span className="mt-1 block">{x.quotation_number} v{x.version}</span><span className="text-slate-500">{x.status} · Rp {x.grand_total.toLocaleString('id-ID')}</span></button>)}
+   className="block w-full rounded-lg border bg-white p-3 text-left text-xs"><b>{x.customer_name}</b><span className="mt-1 block">{x.quotation_number} v{x.version}</span><span className="text-slate-500">{x.status} · {formatMoney(x.grand_total)}</span></button>)}
   </aside><section className="min-w-0 space-y-4 rounded-xl border bg-white p-4">
    <h2 className="font-bold">{selected?'Detail / Revisi BoQ':'Draft BoQ Baru'}</h2>
    <label className="block text-xs font-semibold">Opportunity ID (wajib untuk workflow Sales)
@@ -142,10 +144,10 @@ export default function BoQPage(){
    {form.line_items.map((x,i)=><div key={i} className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-2 sm:grid-cols-5">
     <input aria-label="Deskripsi" disabled={!canEdit} className="col-span-2 rounded border p-2 text-xs sm:col-span-2" placeholder="Produk, scope atau SKU" value={x.description} onChange={e=>line(i,'description',e.target.value)}/>
     <input aria-label="Volume" disabled={!canEdit} className="rounded border p-2 text-xs" type="number" min="0.001" step="0.001" value={x.quantity} onChange={e=>line(i,'quantity',Number(e.target.value))}/>
-    <input aria-label="Harga per unit" disabled={!canEdit} className="rounded border p-2 text-xs" type="number" min="0" value={x.unit_price} onChange={e=>line(i,'unit_price',Number(e.target.value))}/>
+    <NumericMoneyInput label="Harga per unit (IDR)" disabled={!canEdit} className="rounded border p-2 text-xs" decimals={2} value={x.unit_price} onChange={v=>line(i,'unit_price',v)}/>
     <button disabled={!canEdit||form.line_items.length===1} onClick={()=>change('line_items',form.line_items.filter((_,j)=>j!==i))} className="text-xs text-red-700">Hapus</button></div>)}
    {isFinance&&<div className="space-y-2 border-t pt-4"><h3 className="font-bold text-sm">HPP Internal (Finance)</h3><p className="text-xs text-slate-500">Isi seluruh A-E; nol hanya jika biaya tidak berlaku.</p>
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{['A','B','C','D','E'].map(k=><label key={k} className="text-xs">Komponen {k}<input disabled={!canEdit} className="mt-1 w-full rounded border p-2" type="number" min="0" placeholder="Belum diisi" value={costs[k]||''} onChange={e=>setCosts(p=>({...p,[k]:e.target.value}))}/></label>)}</div></div>}
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">{['A','B','C','D','E'].map(k=><label key={k} className="text-xs">Komponen {k}<MoneyInput label={'Komponen '+k+' (IDR)'} disabled={!canEdit} className="mt-1 w-full rounded border p-2" decimals={2} placeholder="Belum diisi" value={costs[k]||''} onChange={v=>setCosts(p=>({...p,[k]:v}))}/></label>)}</div></div>}
    <div className="flex flex-wrap gap-2 border-t pt-4">{canEdit&&<button disabled={busy} onClick={()=>call(selected?'update':'create')} className="rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white">Simpan BoQ</button>}
      {selected?.status==='draft'&&canEdit&&<button disabled={busy} onClick={()=>call('submit')} className="rounded-lg border p-2 text-xs">Submit Approval</button>}
      {selected?.status==='submitted'&&['admin','approver'].includes(role)&&<><button disabled={busy} onClick={()=>call('approve')} className="rounded-lg border p-2 text-xs">Approve</button><button disabled={busy} onClick={()=>call('reject')} className="rounded-lg border p-2 text-xs">Reject</button></>}

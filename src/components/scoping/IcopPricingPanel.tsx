@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Calculator, AlertTriangle } from 'lucide-react';
+import {MoneyInput} from '@/components/ui/TransactionMoneyFields';
 import { formatIDR } from '@/lib/formatters';
 import type { ScopingService } from '@/lib/scoping-service-options';
 import {
@@ -99,9 +100,9 @@ export default function IcopPricingPanel({ service, ctx, onChange, estimate, can
       {canViewCost&&<div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
         {editableCosts.map(code => (
           <label key={code} className="block min-w-0 text-xs font-semibold text-slate-700">{COST_LABELS[code]}{period}
-            <input className={input} type="number" min={0} step={100000}
+            <MoneyInput label={COST_LABELS[code]+' (IDR)'} className={input} decimals={2}
               placeholder={code === 'C' && isMd ? 'Default model' : 'Rp 0'}
-              value={ctx.costs[code] || ''} onChange={e => setCost(code, e.target.value)} />
+              value={String(ctx.costs[code] || '')} onChange={v => setCost(code, v)} />
             {(profile.hints[code] || (code === 'E' && ctx.location_type !== 'remote')) && (
               <span className="mt-1 block font-normal text-slate-500">
                 {profile.hints[code] || ''}{code === 'E' && ctx.location_type !== 'remote' ? ' · Lokasi onsite: isi tiket, hotel, transport, per diem.' : ''}
