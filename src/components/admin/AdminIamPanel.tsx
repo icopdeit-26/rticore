@@ -5,14 +5,15 @@ const labels:Record<Action,string>={invite:'Buat / perbarui token undangan',canc
 const statusLabel:Record<string,string>={none:'Belum aktivasi',pending:'Undangan aktif',expired:'Undangan kedaluwarsa',enrolled:'MFA terdaftar'};
 export default function AdminIamPanel({email,role,active,status,expiresAt,onChange}:{email:string;role:string;active:boolean;status?:string;expiresAt?:string;onChange:()=>Promise<void>}){
  const [action,setAction]=useState<Action|null>(null),[password,setPassword]=useState(''),[otp,setOtp]=useState(''),[token,setToken]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
- const choose=(a:Action)=>{setAction(a);setToken('');setMessage('');setPassword('');setOtp('');};
+ const [sendEmail,setSendEmail]=useState(false),[recipientConfirmed,setRecipientConfirmed]=useState(false);
+ const choose=(a:Action)=>{setAction(a);setSendEmail(false);setRecipientConfirmed(false);setToken('');setMessage('');setPassword('');setOtp('');};
  async function submit(){
   if(!action||busy)return;
   setBusy(true);setMessage('');setToken('');
   try{
-   const r=await fetch('/api/boq/iam',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,action,password,otp})}),j=await r.json();
+   const r=await fetch('/api/boq/iam',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,action,password,otp,delivery:sendEmail?'email':'manual',recipient_confirmed:recipientConfirmed})}),j=await r.json();
    if(!r.ok||!j.success)throw Error(j.message||'Operasi gagal');
-   setToken(typeof j.token==='string'?j.token:'');setAction(null);setMessage(j.token?'Token hanya ditampilkan sekarang. Berlaku 30 menit; sampaikan secara privat setelah identitas penerima diverifikasi.':'Operasi berhasil.');await onChange();
+   setToken(typeof j.token==='string'?j.token:'');setAction(null);setMessage(j.delivery==='accepted'?'Undangan diterima layanan email. Penerimaan inbox belum terkonfirmasi.':j.delivery==='unconfirmed'?'Pengiriman email belum terkonfirmasi. Token telah dibuat; gunakan kanal privat bila diperlukan.':j.token?'Token hanya ditampilkan sekarang. Berlaku 30 menit; sampaikan secara privat setelah identitas penerima diverifikasi.':'Operasi berhasil.');await onChange();
   }catch(e){setMessage(e instanceof Error?e.message:'Operasi gagal');}finally{setPassword('');setOtp('');setBusy(false);}
  }
  if(!status)return null;
@@ -27,10 +28,11 @@ export default function AdminIamPanel({email,role,active,status,expiresAt,onChan
   </div>
   {action&&<div className="space-y-2 rounded-lg border p-3">
    <p className="font-semibold">{labels[action]} — {email}</p>
+   {action==='invite'&&<div className="space-y-2 text-xs"><label className="flex items-center gap-2"><input type="checkbox" checked={sendEmail} disabled={busy} onChange={e=>{setSendEmail(e.target.checked);setRecipientConfirmed(false);}}/> Kirim undangan aktivasi melalui email (jika layanan tersedia)</label>{sendEmail&&<label className="flex items-center gap-2"><input type="checkbox" checked={recipientConfirmed} disabled={busy} onChange={e=>setRecipientConfirmed(e.target.checked)}/> Saya telah memverifikasi identitas dan alamat email penerima.</label>}</div>}
    {action==='reset'&&<p>Reset mencabut kredensial dan seluruh sesi. Pengguna harus diundang kembali.</p>}
    <label className="block">Password administrator<input className="block w-full rounded border p-2" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
    <label className="block">Kode baru dari aplikasi autentikator administrator<input className="block w-full rounded border p-2" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e=>setOtp(e.target.value.replace(/[^0-9]/g,'').slice(0,6))}/><span className="block text-xs text-slate-600">Gunakan kode berikutnya dari autentikator RTICORE, bukan email atau SMS. Kode yang sudah dipakai tidak dapat digunakan ulang.</span></label>
-   <button type="button" className="rounded-lg bg-[#8b6d2d] px-4 py-2 text-white disabled:opacity-50" disabled={busy||!password||!/^\d{6}$/.test(otp)} onClick={()=>void submit()}>{busy?'Memproses…':'Konfirmasi'}</button> <button type="button" disabled={busy} className={btn} onClick={()=>{setAction(null);setPassword('');setOtp('');}}>Batal</button>
+   <button type="button" className="rounded-lg bg-[#8b6d2d] px-4 py-2 text-white disabled:opacity-50" disabled={busy||!password||!/^\d{6}$/.test(otp)||(sendEmail&&!recipientConfirmed)} onClick={()=>void submit()}>{busy?'Memproses…':'Konfirmasi'}</button> <button type="button" disabled={busy} className={btn} onClick={()=>{setAction(null);setPassword('');setOtp('');}}>Batal</button>
   </div>}
   {message&&<p role="status">{message}</p>}
   {token&&<div className="space-y-2"><input aria-label="Token undangan sekali pakai" className="w-full rounded border p-2 font-mono" readOnly value={token}/><button type="button" className={btn} onClick={()=>void navigator.clipboard.writeText(token).then(()=>setMessage('Token disalin. Sampaikan hanya melalui kanal privat.')).catch(()=>setMessage('Salin token secara manual.'))}>Salin Token</button> <button type="button" className={btn} onClick={()=>setToken('')}>Sembunyikan token</button></div>}

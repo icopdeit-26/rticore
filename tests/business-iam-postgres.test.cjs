@@ -102,3 +102,28 @@ test('business login and administrator step-up explain local TOTP generation, no
  assert.match(login,/autoComplete="one-time-code"/);
  assert.match(admin,/autoComplete="one-time-code"/);
 });
+
+test('optional email invitation adapter is disabled by default and distinguishes acceptance from failure',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'iam-mail-ci-'));
+ try{
+  buildSync({entryPoints:['src/lib/iam-invite-mail.ts'],bundle:true,platform:'node',format:'cjs',outdir:dir,logLevel:'silent'});
+  const {inviteMailConfig,deliverInvitation}=require(path.join(dir,'iam-invite-mail.js'));
+  const env={RTICORE_IAM_INVITE_EMAIL_ENABLED:'true',RTICORE_IAM_MAIL_API_KEY:'re_synthetic_key_123',RTICORE_IAM_MAIL_FROM:'activation@example.invalid',RTICORE_PUBLIC_ORIGIN:'https://qa.invalid'};
+  assert.equal(inviteMailConfig({}),null);
+  assert.equal(inviteMailConfig({...env,RTICORE_IAM_INVITE_EMAIL_ENABLED:'false'}),null);
+  assert.equal(inviteMailConfig({...env,RTICORE_PUBLIC_ORIGIN:'http://qa.invalid'}),null);
+  const cfg=inviteMailConfig(env),token=randomBytes(32).toString('base64url');
+  let calls=0;
+  const send=async(url,options)=>{calls++;assert.equal(url,'https://api.resend.com/emails');assert.equal(options.redirect,'error');const body=JSON.parse(options.body);assert.deepEqual(body.to,['recipient@example.invalid']);assert.match(body.text,/autentikator/);assert.ok(body.text.includes(token));assert.ok(!body.text.includes(cfg.key));assert.ok(!options.headers['Idempotency-Key'].includes(token));return Response.json({id:'fake-provider-id'});};
+  assert.equal(await deliverInvitation(cfg,'recipient@example.invalid',token,send),'accepted');
+  assert.equal(await deliverInvitation(cfg,'recipient@example.invalid,other@example.invalid',token,send),'unconfirmed');
+  assert.equal(await deliverInvitation(cfg,'recipient@example.invalid','invalid',send),'unconfirmed');
+  assert.equal(calls,1);
+  assert.equal(await deliverInvitation(cfg,'recipient@example.invalid',token,async()=>new Response('',{status:403})),'unconfirmed');
+  assert.equal(await deliverInvitation(cfg,'recipient@example.invalid',token,async()=>{throw Error('synthetic network error');}),'unconfirmed');
+  const route=fs.readFileSync('src/app/api/boq/iam/route.ts','utf8');
+  assert.ok(route.indexOf('adminIamStepUp(i.db')<route.indexOf('mail.deliverInvitation'));
+  assert.ok(route.indexOf('adminIamMutation(i.db')<route.indexOf('mail.deliverInvitation'));
+  assert.match(route,/p\.recipient_confirmed!==true/);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

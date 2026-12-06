@@ -23,10 +23,22 @@ export async function POST(req:Request){
  let p:Record<string,unknown>;try{p=await readBoundedJSON(req,2000);}catch(e){return out({success:false,message:'Permintaan tidak valid'},e instanceof RequestBodyError?e.status:400);}
  const email=typeof p.email==='string'?p.email.trim().toLowerCase():'',action=p.action as AdminIamAction;
  if(!validEmail(email)||email===i.email||!adminIamActions.includes(action))return out({success:false,message:'Target atau tindakan tidak valid; akun sendiri tidak diizinkan'},422);
+ const emailDelivery=p.delivery==='email';
+ if(p.delivery!==undefined&&p.delivery!=='manual'&&p.delivery!=='email')return out({success:false,message:'Metode undangan tidak valid'},422);
+ if(emailDelivery&&(action!=='invite'||p.recipient_confirmed!==true))return out({success:false,message:'Verifikasi identitas penerima terlebih dahulu'},422);
  try{
+  const mail=emailDelivery?await import('@/lib/iam-invite-mail'):null;
+  const config=mail?.inviteMailConfig();
+  if(emailDelivery&&!config)return out({success:false,message:'Pengiriman email undangan belum dikonfigurasi. Pilih metode manual.'},503);
   if(!await adminIamStepUp(i.db,i.email,p.password,p.otp))return out({success:false,message:'Verifikasi ulang gagal. Gunakan password dan OTP baru.'},403);
   const changed=await adminIamMutation(i.db,req,i.email,email,action);
   if(!changed)return out({success:false,message:'Tidak ada perubahan. Periksa status akun dan kebijakan pemulihan administrator.'},409);
+  if(mail&&config&&changed.token){
+   const delivery=await mail.deliverInvitation(config,email,changed.token);
+   if(delivery==='accepted')return out({success:true,delivery:'accepted',expiresIn:1800});
+   // The token is already committed; do not misreport mutation failure or automatically reissue.
+   return out({success:true,delivery:'unconfirmed',token:changed.token,expiresIn:1800});
+  }
   return out({success:true,...(changed.token?{token:changed.token,expiresIn:1800}:{})});
  }catch{return out({success:false,message:'Operasi IAM tidak dapat diselesaikan'},503);}
 }
