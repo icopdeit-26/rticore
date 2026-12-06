@@ -81,6 +81,8 @@ q -f tests/wave09-recovery-posted-fixture.sql
 node --experimental-strip-types --test tests/cams-inbox-authenticated-http.test.mjs
 # Candidate RLS acceptance with a non-bypass role; transactional rollback, no persistent DDL.
 q -f tests/cams-inbox-rls-acceptance.sql
+# Candidate AR parent-entity RLS with synthetic commercial fixture; rollback all DDL.
+q -f tests/v260-ar-parent-scope-acceptance.sql
 mkdir -p artifacts/wave09
 fingerprint() {
  local target="$1" table count hash
