@@ -131,3 +131,21 @@ test('compact search ignores JSON property-name matches without matching wilayah
  }};
  assert.deepEqual(await mod.exports.searchPostalSuggestions(db,'region'),[]);
 });
+
+test('limited verified reference can look up and save only corroborated pairs',async()=>{
+ const db={prepare(sql){
+  if(sql.includes('rticore_postal_import_state'))return {first:async()=>null};
+  if(sql.includes('SELECT 1 AS present FROM rticore_postal_verified_subset'))return {first:async()=>({present:1})};
+  if(sql.includes('rticore_postal_verified_subset'))return {bind(q){return {all:async()=>({results:['40111','401%','%Braga%'].includes(q)?[area]:[]})}}};
+  throw Error('Unexpected query '+sql);
+ }};
+ assert.equal(await mod.exports.getPostalReferenceScope(db),'limited');
+ assert.deepEqual(await findPostalAreasByCode(db,'40111'),[area]);
+ assert.deepEqual(await canonicalPostalFields(db,{hq_postal:'40111',hq_village_code:area.region_code}),fieldPatch(area));
+ assert.deepEqual(await mod.exports.searchPostalSuggestions(db,'Braga'),[{postal_code:'40111',description:'Kelurahan Braga · Sumur Bandung · Kota Bandung · Jawa Barat'}]);
+ await assert.rejects(()=>canonicalPostalFields(db,{hq_postal:'99999',hq_village_code:area.region_code}),/tidak terdaftar/);
+ await assert.rejects(()=>canonicalPostalFields(db,{hq_postal:'40111',hq_village_code:area.region_code,hq_province:'DKI Jakarta'}),/tidak konsisten/);
+});
+test('national master takes precedence over limited reference',async()=>{
+ assert.equal(await mod.exports.getPostalReferenceScope(referenceDb()),'national');
+});
