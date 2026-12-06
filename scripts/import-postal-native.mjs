@@ -58,7 +58,17 @@ export function applyApprovedCrosswalk(rows, bytes, approvedSHA256){
  const doc=JSON.parse(bytes.toString('utf8'));
  if(doc.status!=='approved'||doc.source_version!==version||!Array.isArray(doc.mappings)||typeof doc.approval_ref!=='string'||!doc.approval_ref.trim())throw Error('Invalid approved crosswalk document');
  const pending=rows.filter(r=>r[0].startsWith('PBD:'));
- if(doc.mappings.length!==pending.length)throw Error('Crosswalk coverage mismatch');
+ // A source conflict may be quarantined only by explicit, checksum-bound approval.
+ const exclusions=doc.exclusions??[];
+ if(!Array.isArray(exclusions)||exclusions.length>1||doc.mappings.length+exclusions.length!==pending.length)throw Error('Crosswalk coverage mismatch');
+ const excluded=new Set();
+ for(const e of exclusions){
+  if(!e||e.old!=='PBD:92.05.13.2009'||e.retain_old!=='PBD:92.05.06.2011'||e.source_postal!=='98485'||e.retain_postal!=='98486'||e.code!=='96.03.06.2003'||typeof e.reason!=='string'||!e.reason.trim()||!Array.isArray(e.evidence_refs)||e.evidence_refs.length<2||e.evidence_refs.some(v=>typeof v!=='string'||!v.startsWith('https://')))throw Error('Unapproved or unsupported source exclusion');
+  const original=pending.find(r=>r[0]===e.old),retained=pending.find(r=>r[0]===e.retain_old);
+  const replacement=doc.mappings.find(m=>m.old===e.retain_old);
+  if(!original||!retained||original[1]!==e.source_postal||retained[1]!==e.retain_postal||original[5]!==retained[5]||original[8]!==retained[8]||original[7]!=='Misool Selatan'||retained[7]!=='Misool Timur'||replacement?.code!==e.code||doc.mappings.some(m=>m.old===e.old))throw Error('Source exclusion evidence does not match input');
+  excluded.add(e.old);
+ }
  const entries=new Map();
  for(const m of doc.mappings){
   if(!m||typeof m.old!=='string'||entries.has(m.old)||!/^96\.\d{2}\.\d{2}\.[12]\d{3}$/.test(m.code||'')||
@@ -66,7 +76,7 @@ export function applyApprovedCrosswalk(rows, bytes, approvedSHA256){
   entries.set(m.old,m);
  }
  const releaseVersion=version+':'+hash;
- const mapped=rows.map(r=>{
+ const mapped=rows.filter(r=>!excluded.has(r[0])).map(r=>{
   const out=[...r];out[10]=releaseVersion;
   if(!r[0].startsWith('PBD:'))return out;
   const m=entries.get(r[0]);
@@ -76,7 +86,7 @@ export function applyApprovedCrosswalk(rows, bytes, approvedSHA256){
  });
  if(entries.size||new Set(mapped.map(r=>r[0])).size!==mapped.length)throw Error('Unused or duplicate target region codes');
  assertCanonicalProductionCodes(mapped);
- return {rows:mapped,releaseVersion,hash};
+ return {rows:mapped,releaseVersion,hash,excluded:[...excluded]};
 }
 export function resolveImportTarget(scope, checksum, env=process.env){
  if(!['staging','production'].includes(scope))throw Error('Invalid import scope');
@@ -107,7 +117,8 @@ export async function main(){
  let rows=parsePostalCSV(bytes.toString('utf8'));
  let releaseVersion=version;
  let crosswalkHash=null;
- const counts={rows:rows.length,provinces:new Set(rows.map(r=>r[2])).size,postalCodes:new Set(rows.map(r=>r[1])).size};
+ let counts={rows:rows.length,provinces:new Set(rows.map(r=>r[2])).size,postalCodes:new Set(rows.map(r=>r[1])).size};
+ let excluded=[];
  if(counts.rows!==83712||counts.postalCodes!==10668)throw Error('Pinned postal dataset coverage mismatch');
  if(!rows.some(r=>r[1]==='40111'&&r[8].toLowerCase()==='braga'))throw Error('40111 regression missing');
  console.log(JSON.stringify({source,checksum,...counts,mode:scope||'validate-only'}));
@@ -116,8 +127,10 @@ export async function main(){
   const crosswalkBytes=await readFile(new URL('../docs/data/postal-pbd-approved-crosswalk.json',import.meta.url));
   if(crosswalkBytes.length>2000000)throw Error('Crosswalk exceeds size limit');
   const reconciled=applyApprovedCrosswalk(rows,crosswalkBytes,scope==='production'?process.env.RTICORE_POSTAL_PRODUCTION_APPROVED_CROSSWALK_SHA256:process.env.RTICORE_POSTAL_REHEARSAL_CROSSWALK_SHA256);
-  rows=reconciled.rows;releaseVersion=reconciled.releaseVersion;crosswalkHash=reconciled.hash;
-  console.log(JSON.stringify({result:'crosswalk-validated',...counts,crosswalkHash,releaseVersion}));
+  rows=reconciled.rows;releaseVersion=reconciled.releaseVersion;crosswalkHash=reconciled.hash;excluded=reconciled.excluded;
+  counts={rows:rows.length,provinces:new Set(rows.map(r=>r[2])).size,postalCodes:new Set(rows.map(r=>r[1])).size};
+  if(counts.rows!==83712-excluded.length||counts.provinces!==38||counts.postalCodes!==10668)throw Error('Reconciled national coverage mismatch');
+  console.log(JSON.stringify({result:'crosswalk-validated',...counts,crosswalkHash,releaseVersion,excluded}));
  }
  if(validateCrosswalk)return;
  const {connectionString,expectedDb}=resolveImportTarget(scope,checksum);
@@ -147,7 +160,7 @@ export async function main(){
   if(Number(v.rows)!==counts.rows||Number(v.provinces)!==38||Number(v.postal_codes)!==counts.postalCodes||Number(compact.codes)!==counts.postalCodes||Number(compact.rows)!==counts.rows)throw Error('Imported coverage mismatch');
   await db.query("INSERT INTO rticore_postal_import_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[releaseVersion,counts.rows,counts.provinces,counts.postalCodes]);
   await db.query('COMMIT');
-  console.log(JSON.stringify({result:scope+'-import-committed',...counts,checksum,crosswalkHash,releaseVersion}));
+  console.log(JSON.stringify({result:scope+'-import-committed',...counts,checksum,crosswalkHash,releaseVersion,excluded}));
  }catch(e){await db.query('ROLLBACK');throw e;}finally{await db.end();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Postal import failed closed; inspect privately. No success receipt issued.');process.exitCode=1;});

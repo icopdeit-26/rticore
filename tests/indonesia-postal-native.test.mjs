@@ -68,3 +68,19 @@ test('approved crosswalk requires full coverage, immutable checksum and unique c
  const second=[...row];second[0]='PBD:92.01.08.2003';
  assert.throws(()=>apply({...doc,mappings:[mapping,{...mapping,old:second[0]}]},[row,second]),/duplicate target/);
 });
+
+test('known source conflict exclusion requires exact evidence and retained mapping',()=>{
+ const retained=['PBD:92.05.06.2011','98486','96','Papua Barat Daya','PBD-05','Kabupaten Raja Ampat','PBD-05-06','Misool Timur','Usaha Jaya','Desa',version];
+ const excluded=[...retained];excluded[0]='PBD:92.05.13.2009';excluded[1]='98485';excluded[7]='Misool Selatan';
+ const mapping={old:retained[0],code:'96.03.06.2003',regency_name:'Kabupaten Raja Ampat',district_name:'Misool Timur',village_name:'Usaha Jaya',evidence_ref:'TEST-ONLY'};
+ const exclusion={old:excluded[0],retain_old:retained[0],source_postal:'98485',retain_postal:'98486',code:mapping.code,reason:'TEST ONLY',evidence_refs:['https://example.com/a','https://example.com/b']};
+ const doc={status:'approved',source_version:version,approval_ref:'TEST-ONLY',mappings:[mapping],exclusions:[exclusion]};
+ const apply=d=>{const bytes=Buffer.from(JSON.stringify(d));return applyApprovedCrosswalk([retained,excluded],bytes,createHash('sha256').update(bytes).digest('hex'));};
+ const actual=apply(doc);
+ assert.equal(actual.rows.length,1);assert.equal(actual.rows[0][1],'98486');assert.deepEqual(actual.excluded,[excluded[0]]);
+ assert.throws(()=>apply({...doc,exclusions:[]}),/coverage/);
+ assert.throws(()=>apply({...doc,exclusions:[{...exclusion,source_postal:'98484'}]}),/unsupported/);
+ assert.throws(()=>apply({...doc,exclusions:[{...exclusion,evidence_refs:[]}]}),/unsupported/);
+ assert.throws(()=>apply({...doc,status:'candidate_not_approved'}),/Invalid/);
+ assert.throws(()=>apply({...doc,mappings:[{...mapping,code:'96.03.06.2004'}]}),/does not match/);
+});
