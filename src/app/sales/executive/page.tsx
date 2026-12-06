@@ -55,6 +55,7 @@ export default function ExecutiveSalesPage(){
  };
  const saveTarget=async(e:React.FormEvent)=>{
   e.preventDefault();if(!data||busy)return;
+  if(!/^\d+$/.test(targetAmount)||Number(targetAmount)<1||Number(targetAmount)>99999999999999){setError('Nominal target wajib antara Rp 1 dan Rp 99.999.999.999.999.');return;}
   const current=data.by_owner.find(o=>o.owner===targetOwner);
   setBusy(true);setNotice('');setError('');
   try{
@@ -144,7 +145,7 @@ export default function ExecutiveSalesPage(){
     <p className="text-xs text-slate-500">Mengubah target akan menaikkan versi dan menyimpan audit permanen. Hanya user Sales aktif di database.</p>
     <div className="grid gap-3 sm:grid-cols-2">
      <label className="text-xs font-bold">Sales<select aria-label="Sales target" required className={input+' mt-1'} value={targetOwner} onChange={e=>chooseTarget(e.target.value)}><option value="">Pilih Sales</option>{data.by_owner.map(x=><option key={x.owner} value={x.owner}>{x.owner}</option>)}</select></label>
-     <label className="text-xs font-bold">Target (IDR sebelum PPN)<MoneyInput label="Nominal target Sales" className={input+' mt-1'} value={targetAmount} onChange={setTargetAmount}/></label>
+     <label className="text-xs font-bold">Target (IDR sebelum PPN)<MoneyInput required label="Nominal target Sales" className={input+' mt-1'} value={targetAmount} onChange={setTargetAmount}/></label>
      <label className="text-xs font-bold sm:col-span-2">Alasan target/revisi (minimal 12 karakter)<textarea aria-label="Alasan perubahan target" className={input+' mt-1'} minLength={12} maxLength={1000} rows={2} required value={targetReason} onChange={e=>setTargetReason(e.target.value)}/></label>
     </div>
     <button type="submit" disabled={busy||!targetOwner} className="rounded-xl bg-amber-800 px-4 py-3 text-xs font-bold text-white disabled:opacity-50">{busy?'Menyimpan…':'Simpan Target ke Database'}</button>
