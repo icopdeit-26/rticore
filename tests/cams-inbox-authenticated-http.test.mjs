@@ -23,7 +23,7 @@ test('V25.3 authenticated HTTP CAMS Inbox read, denial, approve and independent 
  const cookie=async actor=>LOCAL_SESSION_COOKIE+'='+await createLocalSession(secret,actor);
  const request=async(method,actor,body,params='',withOrigin=true)=>{
   const headers={};if(actor)headers.cookie=await cookie(actor);
-  if(method==='POST'){headers['content-type']='application/json';if(withOrigin)headers.origin=origin;}
+  if(method==='POST'){headers['content-type']='application/json';if(withOrigin)headers.origin=typeof withOrigin==='string'?withOrigin:origin;}
   const resp=await fetch(url+params,{method,headers,body:body?JSON.stringify(body):undefined,redirect:'manual',signal:AbortSignal.timeout(15000)});
   return {status:resp.status,body:await resp.json()};
  };
@@ -44,12 +44,16 @@ test('V25.3 authenticated HTTP CAMS Inbox read, denial, approve and independent 
   const valid=await request('GET',checker);assert.equal(valid.status,200);
   assert.ok(valid.body.receipts.some(r=>r.receiptId==='v253-http-receipt'));
   const command={receiptId:'v253-http-receipt',legalEntityId:'cams-recovery-entity',action:'approve',expectedVersion:1,notes:'Synthetic HTTP approval'};
-  assert.equal((await request('POST',checker,command,'',false)).status,403);
-  assert.equal((await request('POST',foreign,command)).status,409);
-  const approved=await request('POST',checker,command);assert.equal(approved.status,200);assert.equal(approved.body.status,'approved');
+  for(const invalidOrigin of [false,'https://foreign.example.invalid','http://127.0.0.1:3108','http://localhost:3107']){
+   const rejected=await request('POST',checker,command,'',invalidOrigin);
+   assert.equal(rejected.status,403);assert.equal(rejected.body.code,'ORIGIN_DENIED');
+  }
+  const denied=await request('POST',foreign,command);
+  assert.equal(denied.status,409,JSON.stringify(denied.body));assert.equal(denied.body.code,'CAMS_REVIEW_DENIED_OR_CONFLICT');
+  const approved=await request('POST',checker,command);assert.equal(approved.status,200,JSON.stringify(approved.body));assert.equal(approved.body.status,'approved');
   const post={...command,action:'post',expectedVersion:2,notes:'Synthetic HTTP posting'};
   assert.equal((await request('POST',checker,post)).status,409);
-  const posted=await request('POST',poster,post);assert.equal(posted.status,200);assert.equal(posted.body.status,'posted');
+  const posted=await request('POST',poster,post);assert.equal(posted.status,200,JSON.stringify(posted.body));assert.equal(posted.body.status,'posted');
   assert.equal((await request('POST',poster,post)).status,409);
   const journal=(await db.query("SELECT status,reviewed_by,posted_by FROM rticore_gl_journals WHERE source_key='OUTBOX-JRN-v253-http'")).rows;
   assert.deepEqual(journal,[{status:'posted',reviewed_by:checker,posted_by:poster}]);
