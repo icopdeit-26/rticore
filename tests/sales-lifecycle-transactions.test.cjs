@@ -115,3 +115,32 @@ test('expired quotation and malformed or future submission timestamps fail befor
  for(const sent_at of ['2026-02-31T01:00:00Z',new Date(Date.now()+86400000).toISOString(),'2020-01-01T01:00:00Z'])await expect(d.call('sales/submission','POST','sales',{opportunity_id:'opp-qa',channel:'email',recipient_email:'pic@flow.invalid',sent_at,...await d.proof('submission','archive/receipt')}),422);
  assert.equal(d.sql.prepare('SELECT count(*) n FROM rticore_sales_submissions').get().n,0);
 }finally{d.close();}});
+
+test('transaction money uses Indonesian separators and exact decimal FX conversion',()=>{
+ const {formatMoneyInput,parseMoneyInput,validateEstimateFX,readEstimateFX,FX_KEY}=require('../src/lib/transaction-money.ts');
+ assert.equal(formatMoneyInput('90090000.25'),'90.090.000,25');
+ assert.equal(parseMoneyInput('90.090.000,25'),'90090000.25');
+ assert.equal(parseMoneyInput('90.090.000',0),'90090000');
+ assert.equal(parseMoneyInput('100,25',0),null);
+ const fx={currency:'USD',amount:'1250.50',rate:'16000.125',rate_date:'2026-12-06',rate_source:'UAT manual bank'};
+ const result=validateEstimateFX(fx);
+ assert.equal(result.idr,20008156);
+ assert.deepEqual(readEstimateFX({[FX_KEY]:JSON.stringify(fx)},result.idr),fx);
+ assert.equal(readEstimateFX({[FX_KEY]:JSON.stringify(fx)},result.idr+1),null);
+ for(const invalid of [{...fx,rate:'0'},{...fx,currency:'XYZ'},{...fx,rate_date:'2026-02-30'},{...fx,rate_source:''},{...fx,amount:'1.001'},{...fx,currency:'IDR',amount:'1',rate:'2'}])assert.throws(()=>validateEstimateFX(invalid));
+});
+test('Sales API derives FX IDR, persists snapshot and rejects unauthorized or stale updates',async()=>{
+ const d=h();try{
+  const fx={currency:'USD',amount:'100.25',rate:'16000',rate_date:'2026-12-06',rate_source:'UAT bank'};
+  await expect(d.call('sales','PATCH','sales',{entity:'deal',id:'opp-qa',estimated_value:1,estimate_fx:fx,fields:{}}),200);
+  const row=d.deal();assert.equal(row.estimated_value_idr,1604000);
+  assert.deepEqual(JSON.parse(JSON.parse(row.data_json).estimate_fx_snapshot),fx);
+  const value=d.deal().estimated_value_idr;
+  await expect(d.call('sales','PATCH','presales',{entity:'deal',id:'opp-qa',estimate_fx:{...fx,rate:'17000'},fields:{}}),403);
+  assert.equal(d.deal().estimated_value_idr,value);
+  const legacy=await d.call('sales','PATCH','sales',{entity:'deal',id:'opp-qa',estimated_value:100,fields:{}});
+  assert.ok([400,422].includes(legacy.status));assert.equal(d.deal().estimated_value_idr,value);
+  const invalid=await d.call('sales','PATCH','sales',{entity:'deal',id:'opp-qa',estimate_fx:{...fx,rate:'0'},fields:{}});
+  assert.ok([400,422].includes(invalid.status));assert.equal(d.deal().estimated_value_idr,value);
+ }finally{d.close();}
+});
