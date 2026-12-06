@@ -1,10 +1,17 @@
 'use client';
 import {useState} from 'react';
 import {CURRENCIES,currencyDecimals,formatMoneyInput,parseMoneyInput,formatMoney,validateEstimateFX,type Currency,type EstimateFX} from '@/lib/transaction-money';
-export function MoneyInput({value,onChange,decimals=0,className,disabled,label}:{value:string;onChange:(v:string)=>void;decimals?:number;className?:string;disabled?:boolean;label:string}){
+export function MoneyInput({value,onChange,decimals=0,className,disabled,label,placeholder}:{value:string;onChange:(v:string)=>void;decimals?:number;className?:string;disabled?:boolean;label:string;placeholder?:string}){
  const [focused,setFocused]=useState(false);
  const display=formatMoneyInput(value);
- return <input aria-label={label} type="text" inputMode={decimals?'decimal':'numeric'} className={className} disabled={disabled} value={!focused&&value&&decimals===0?display+',00':display} onFocus={()=>setFocused(true)} onBlur={()=>{setFocused(false);if(value.endsWith('.'))onChange(value.slice(0,-1));}} onChange={e=>{const v=parseMoneyInput(e.target.value,decimals);if(v!==null)onChange(v);}}/>;
+ const formatted=!focused&&value&&decimals<=2?(display.includes(',')?display.padEnd(display.indexOf(',')+3,'0'):display+',00'):display;
+ return <input aria-label={label} type="text" inputMode={decimals?'decimal':'numeric'} className={className} disabled={disabled} placeholder={placeholder} value={formatted} onFocus={()=>setFocused(true)} onBlur={()=>{setFocused(false);if(value.endsWith('.'))onChange(value.slice(0,-1));}} onChange={e=>{const v=parseMoneyInput(e.target.value,decimals);if(v!==null)onChange(v);}}/>;
+}
+// Preserve the decimal entry buffer when the parent stores a numeric value.
+export function NumericMoneyInput({value,onChange,...props}:Omit<Parameters<typeof MoneyInput>[0],'value'|'onChange'>&{value:number;onChange:(v:number)=>void}){
+ const [draft,setDraft]=useState(String(value));
+ const raw=Number(draft||0)===value?draft:String(value);
+ return <MoneyInput {...props} value={raw} onChange={next=>{setDraft(next);onChange(Number(next||0));}}/>;
 }
 export function transactionDate(){return new Date(Date.now()+7*3600000).toISOString().slice(0,10);}
 export function idrEstimate(amount=''):EstimateFX{return {currency:'IDR',amount,rate:'1',rate_date:transactionDate(),rate_source:'IDR'};}
