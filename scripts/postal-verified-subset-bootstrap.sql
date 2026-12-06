@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS public.rticore_postal_verified_subset (
  CHECK(substring(region_code,10,1)=CASE village_kind WHEN 'Kelurahan' THEN '1' ELSE '2' END)
 );
 CREATE INDEX IF NOT EXISTS rticore_postal_verified_subset_postal_idx ON public.rticore_postal_verified_subset(postal_code);
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.rticore_postal_verified_subset FROM rticore_app;
 GRANT SELECT ON public.rticore_postal_verified_subset TO rticore_app;
 INSERT INTO public.rticore_postal_verified_subset(region_code,postal_code,province_code,province_name,regency_code,regency_name,district_code,district_name,village_name,village_kind,postal_evidence,region_evidence) VALUES
 ('32.73.19.1001','40111','32','Jawa Barat','32.73','Kota Bandung','32.73.19','Sumur Bandung','Braga','Kelurahan','https://disnaker.bandung.go.id/detail-loker/2001','https://sipedas.pertanian.go.id/bridgingdesa/index?page=491&sort=namad_bps'),
