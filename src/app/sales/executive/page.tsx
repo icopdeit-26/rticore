@@ -2,6 +2,8 @@
 
 import React,{useCallback,useEffect,useState} from 'react';
 import Link from 'next/link';
+import {MoneyInput} from '@/components/ui/TransactionMoneyFields';
+import {formatMoney} from '@/lib/transaction-money';
 import {Activity,ArrowUpRight,BarChart3,CalendarDays,Download,RefreshCcw,Target,TrendingUp} from 'lucide-react';
 import {FinanceWorkspaceGuide} from '@/components/sales/FinanceWorkspaceGuide';
 import {canOpenRoute} from '@/lib/enterprise-navigation';
@@ -17,7 +19,7 @@ type Dashboard={
  loss_reasons:{reason:string;count:number}[];by_stage:Series[];
  issues:{id:string;title:string;reason:string}[];notes:Record<string,string>;
 };
-const money=(v:number|null)=>v===null?'Belum ditetapkan':'Rp '+v.toLocaleString('id-ID',{maximumFractionDigits:2});
+const money=(v:number|null)=>v===null?'Belum ditetapkan':formatMoney(v);
 const pct=(v:number|null)=>v===null?'—':v.toLocaleString('id-ID',{maximumFractionDigits:2})+'%';
 const input='w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-100';
 async function api(url:string,options?:RequestInit):Promise<Dashboard|{success:boolean;version?:number}>{
@@ -53,6 +55,7 @@ export default function ExecutiveSalesPage(){
  };
  const saveTarget=async(e:React.FormEvent)=>{
   e.preventDefault();if(!data||busy)return;
+  if(!/^\d+$/.test(targetAmount)||Number(targetAmount)<1||Number(targetAmount)>99999999999999){setError('Nominal target wajib antara Rp 1 dan Rp 99.999.999.999.999.');return;}
   const current=data.by_owner.find(o=>o.owner===targetOwner);
   setBusy(true);setNotice('');setError('');
   try{
@@ -142,7 +145,7 @@ export default function ExecutiveSalesPage(){
     <p className="text-xs text-slate-500">Mengubah target akan menaikkan versi dan menyimpan audit permanen. Hanya user Sales aktif di database.</p>
     <div className="grid gap-3 sm:grid-cols-2">
      <label className="text-xs font-bold">Sales<select aria-label="Sales target" required className={input+' mt-1'} value={targetOwner} onChange={e=>chooseTarget(e.target.value)}><option value="">Pilih Sales</option>{data.by_owner.map(x=><option key={x.owner} value={x.owner}>{x.owner}</option>)}</select></label>
-     <label className="text-xs font-bold">Target (IDR sebelum PPN)<input aria-label="Nominal target Sales" className={input+' mt-1'} type="number" min="1" max="99999999999999" step="1" required value={targetAmount} onChange={e=>setTargetAmount(e.target.value)}/></label>
+     <label className="text-xs font-bold">Target (IDR sebelum PPN)<MoneyInput required label="Nominal target Sales" className={input+' mt-1'} value={targetAmount} onChange={setTargetAmount}/></label>
      <label className="text-xs font-bold sm:col-span-2">Alasan target/revisi (minimal 12 karakter)<textarea aria-label="Alasan perubahan target" className={input+' mt-1'} minLength={12} maxLength={1000} rows={2} required value={targetReason} onChange={e=>setTargetReason(e.target.value)}/></label>
     </div>
     <button type="submit" disabled={busy||!targetOwner} className="rounded-xl bg-amber-800 px-4 py-3 text-xs font-bold text-white disabled:opacity-50">{busy?'Menyimpan…':'Simpan Target ke Database'}</button>

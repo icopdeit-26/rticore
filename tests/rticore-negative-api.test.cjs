@@ -47,6 +47,7 @@ function route(file,role,email,db,additional={}){
   '@/lib/boq-domain':boq,
   '@/lib/sales-access':access,
   '@/lib/sales-workflow':sales,
+  '@/lib/transaction-money':compiledDomain('transaction-money'),
   '@/lib/sales-transactions':domain('sales-transactions'),
   '@/lib/indonesia-postal':{canonicalPostalFields:async(_db,fields)=>fields},
   // Stubs are limited to collaborators not reached by these deny-before-side-effect tests.
