@@ -1,11 +1,11 @@
 'use client';
 import {useState} from 'react';
-import {CURRENCIES,currencyDecimals,formatMoneyInput,parseMoneyInput,formatMoney,validateEstimateFX,type Currency,type EstimateFX} from '@/lib/transaction-money';
-export function MoneyInput({value,onChange,decimals=0,className,disabled,label,placeholder}:{value:string;onChange:(v:string)=>void;decimals?:number;className?:string;disabled?:boolean;label:string;placeholder?:string}){
+import {CURRENCIES,currencyDecimals,formatMoneyInput,parseMoneyInput,parseMoneyPaste,formatMoney,validateEstimateFX,type Currency,type EstimateFX} from '@/lib/transaction-money';
+export function MoneyInput({value,onChange,decimals=0,className,disabled,label,placeholder,required}:{value:string;onChange:(v:string)=>void;decimals?:number;className?:string;disabled?:boolean;label:string;placeholder?:string;required?:boolean}){
  const [focused,setFocused]=useState(false);
  const display=formatMoneyInput(value);
  const formatted=!focused&&value&&decimals<=2?(display.includes(',')?display.padEnd(display.indexOf(',')+3,'0'):display+',00'):display;
- return <input aria-label={label} type="text" inputMode={decimals?'decimal':'numeric'} className={className} disabled={disabled} placeholder={placeholder} value={formatted} onFocus={()=>setFocused(true)} onBlur={()=>{setFocused(false);if(value.endsWith('.'))onChange(value.slice(0,-1));}} onChange={e=>{const v=parseMoneyInput(e.target.value,decimals);if(v!==null)onChange(v);}}/>;
+ return <input aria-label={label} type="text" inputMode={decimals?'decimal':'numeric'} className={className} disabled={disabled} required={required} placeholder={placeholder} value={formatted} onFocus={()=>setFocused(true)} onBlur={()=>{setFocused(false);if(value.endsWith('.'))onChange(value.slice(0,-1));}} onPaste={e=>{e.preventDefault();const text=e.clipboardData.getData('text');const input=e.currentTarget;const full=input.selectionStart===0&&input.selectionEnd===input.value.length;const next=full||!input.value?text:input.value.slice(0,input.selectionStart??input.value.length)+text+input.value.slice(input.selectionEnd??input.value.length);const parsed=parseMoneyPaste(next,decimals);if(parsed!==null)onChange(parsed);}} onChange={e=>{const v=parseMoneyInput(e.target.value,decimals);if(v!==null)onChange(v);}}/>;
 }
 // Preserve the decimal entry buffer when the parent stores a numeric value.
 export function NumericMoneyInput({value,onChange,...props}:Omit<Parameters<typeof MoneyInput>[0],'value'|'onChange'>&{value:number;onChange:(v:number)=>void}){
