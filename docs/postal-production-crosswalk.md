@@ -9,3 +9,9 @@ Production remains fail-closed. The existing source is a third-party compilation
 5. Never set ready manually or overwrite existing master data. The importer uses an atomic empty-master transaction, strict TLS, full mapping coverage, canonical hierarchy and duplicate checks. A missing artifact or incorrect checksum fails closed.
 
 Official reference landing pages: https://peraturan.bpk.go.id/Details/322942/keputusan-mendagri-no-nomor-30022-2138-tahun and https://peraturan.bpk.go.id/Details/322912/keputusan-mendagri-no-30022-2430-tahun-2025. These links are reference pointers, not row-level validation.
+
+## Canonical rehearsal and preflight
+
+After independently approving the complete artifact, use its verified SHA-256 as RTICORE_POSTAL_REHEARSAL_CROSSWALK_SHA256 and run `node scripts/import-postal-native.mjs --validate-crosswalk`. This mode exits before resolving or connecting to any database. For isolated empty staging, use `node scripts/import-postal-native.mjs --apply-staging-crosswalk` with the existing staging-only connection, expected host/database, source checksum and scope controls. Never point staging credentials at production. Validate exact canonical release version and source+crosswalk hash in all three tables, then run authenticated staging UAT. Legacy --apply-staging remains unchanged for source-only rehearsal and cannot certify corrected production data.
+
+Exception review options: docs/evidence/postal-pbd-exception-review-20261206.json. All 23 have review options, 22 have at least one unassigned option; Usaha Jaya conflicts with an existing target. No row is approved solely by similarity.

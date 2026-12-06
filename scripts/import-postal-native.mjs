@@ -94,8 +94,10 @@ export function resolveImportTarget(scope, checksum, env=process.env){
 }
 export async function main(){
  const args=process.argv.slice(2);
- if(args.length>1||args.some(a=>!['--apply-staging','--apply-production'].includes(a)))throw Error('Unknown or conflicting option');
- const scope=args.includes('--apply-production')?'production':args.includes('--apply-staging')?'staging':null;
+ if(args.length>1||args.some(a=>!['--apply-staging','--apply-production','--validate-crosswalk','--apply-staging-crosswalk'].includes(a)))throw Error('Unknown or conflicting option');
+ const scope=args.includes('--apply-production')?'production':args.some(a=>a==='--apply-staging'||a==='--apply-staging-crosswalk')?'staging':null;
+ const validateCrosswalk=args.includes('--validate-crosswalk');
+ const useCrosswalk=scope==='production'||validateCrosswalk||args.includes('--apply-staging-crosswalk');
  const response=await fetch(source,{signal:AbortSignal.timeout(120000),redirect:'error'});
  if(!response.ok)throw Error('Source HTTP '+response.status);
  const bytes=Buffer.from(await response.arrayBuffer());
@@ -109,13 +111,15 @@ export async function main(){
  if(counts.rows!==83712||counts.postalCodes!==10668)throw Error('Pinned postal dataset coverage mismatch');
  if(!rows.some(r=>r[1]==='40111'&&r[8].toLowerCase()==='braga'))throw Error('40111 regression missing');
  console.log(JSON.stringify({source,checksum,...counts,mode:scope||'validate-only'}));
- if(!scope)return;
- if(scope==='production'){
+ if(!scope&&!useCrosswalk)return;
+ if(useCrosswalk){
   const crosswalkBytes=await readFile(new URL('../docs/data/postal-pbd-approved-crosswalk.json',import.meta.url));
   if(crosswalkBytes.length>2000000)throw Error('Crosswalk exceeds size limit');
-  const reconciled=applyApprovedCrosswalk(rows,crosswalkBytes,process.env.RTICORE_POSTAL_PRODUCTION_APPROVED_CROSSWALK_SHA256);
+  const reconciled=applyApprovedCrosswalk(rows,crosswalkBytes,scope==='production'?process.env.RTICORE_POSTAL_PRODUCTION_APPROVED_CROSSWALK_SHA256:process.env.RTICORE_POSTAL_REHEARSAL_CROSSWALK_SHA256);
   rows=reconciled.rows;releaseVersion=reconciled.releaseVersion;crosswalkHash=reconciled.hash;
+  console.log(JSON.stringify({result:'crosswalk-validated',...counts,crosswalkHash,releaseVersion}));
  }
+ if(validateCrosswalk)return;
  const {connectionString,expectedDb}=resolveImportTarget(scope,checksum);
  const {Client}=await import('pg');
  const db=new Client({connectionString,ssl:{rejectUnauthorized:true}});
