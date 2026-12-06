@@ -22,10 +22,12 @@ export function PostalAddressFields({values,onChange,disabled=false}:Props){
  const [suggestions,setSuggestions]=useState<PostalSuggestion[]>([]);
  const [lookupStatus,setLookupStatus]=useState<'idle'|'loading'|'ready'|'error'>('idle');
  const [lookupError,setLookupError]=useState('');
+ const [lookupScope,setLookupScope]=useState<'national'|'limited'|null>(null);
+ const [areaScope,setAreaScope]=useState<'national'|'limited'|null>(null);
  useEffect(()=>{
-  if(!validPostalSearchQuery(lookup)){setSuggestions([]);setLookupStatus('idle');setLookupError('');return;}
+  if(!validPostalSearchQuery(lookup)){setSuggestions([]);setLookupStatus('idle');setLookupError('');setLookupScope(null);return;}
   const controller=new AbortController();
-  setLookupStatus('loading');setLookupError('');
+  setLookupStatus('loading');setLookupError('');setLookupScope(null);
   const timer=setTimeout(()=>{
    fetch('/api/reference/postal?q='+encodeURIComponent(lookup.trim()),{
     credentials:'same-origin',cache:'no-store',signal:controller.signal
@@ -33,7 +35,7 @@ export function PostalAddressFields({values,onChange,disabled=false}:Props){
     const data=await response.json();
     if(!response.ok||!data.success)throw Error(data.message||'Pencarian kode pos gagal.');
     if(!Array.isArray(data.suggestions))throw Error('Daftar kode pos tidak valid.');
-    if(!controller.signal.aborted){setSuggestions(data.suggestions);setLookupStatus('ready');}
+    if(!controller.signal.aborted){setSuggestions(data.suggestions);setLookupScope(data.scope==='limited'?'limited':'national');setLookupStatus('ready');}
    }).catch(e=>{
     if(!controller.signal.aborted){
      setSuggestions([]);setLookupStatus('error');
@@ -44,16 +46,16 @@ export function PostalAddressFields({values,onChange,disabled=false}:Props){
   return ()=>{clearTimeout(timer);controller.abort();};
  },[lookup]);
  useEffect(()=>{
-  if(!/^[0-9]{5}$/.test(postal)){setAreas([]);setStatus('idle');setError('');setLoadedPostal('');return;}
+  if(!/^[0-9]{5}$/.test(postal)){setAreas([]);setStatus('idle');setError('');setLoadedPostal('');setAreaScope(null);return;}
   const controller=new AbortController();
-  setStatus('loading');setError('');setAreas([]);
+  setStatus('loading');setError('');setAreas([]);setAreaScope(null);
   fetch('/api/reference/postal?postal='+postal,{
    credentials:'same-origin',cache:'no-store',signal:controller.signal
   }).then(async response=>{
    const data=await response.json();
    if(!response.ok||!data.success)throw Error(data.message||'Gagal memuat referensi wilayah.');
    if(!Array.isArray(data.areas))throw Error('Respons referensi wilayah tidak valid.');
-   if(!controller.signal.aborted){setAreas(data.areas);setLoadedPostal(postal);setStatus(data.areas.length?'ready':'empty');
+   if(!controller.signal.aborted){setAreas(data.areas);setAreaScope(data.scope==='limited'?'limited':'national');setLoadedPostal(postal);setStatus(data.areas.length?'ready':'empty');
     if(data.areas.length===1&&values.hq_village_code!==data.areas[0].region_code)onChange(fieldPatch(data.areas[0]));}
   }).catch(e=>{if(!controller.signal.aborted){setStatus('error');setError(e instanceof Error?e.message:'Pencarian kode pos gagal.');}});
   return ()=>controller.abort();
@@ -84,7 +86,8 @@ export function PostalAddressFields({values,onChange,disabled=false}:Props){
  };
  return <div className="min-w-0 space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3 sm:col-span-2 sm:p-4">
   <div><h3 className="text-sm font-bold text-slate-900">Wilayah kantor pusat berdasarkan kode pos</h3>
-   <p className="mt-1 text-xs text-slate-600">Cari dan pilih kode pos berdasarkan nomor atau nama wilayah. Provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan diambil dari master nasional.</p></div>
+   <p className="mt-1 text-xs text-slate-600">Cari dan pilih kode pos berdasarkan nomor atau nama wilayah. Provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan diambil dari referensi wilayah yang tersedia.</p></div>
+  {(lookupScope==='limited'||areaScope==='limited')&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Referensi terverifikasi terbatas aktif. Master nasional belum lengkap; kode pos di luar cakupan belum dapat dipilih.</p>}
   <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
    <div className="min-w-0 sm:col-span-2">
     <label htmlFor="rticore-postal-search" className="block text-xs font-semibold text-slate-700">Pilih kode pos terstandar</label>
@@ -96,9 +99,9 @@ export function PostalAddressFields({values,onChange,disabled=false}:Props){
      <Search size={18} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400"/>
     </div>
     <p role="status" aria-live="polite" className="mt-1.5 text-xs text-slate-600">
-     {lookupStatus==='loading'?'Mencari pilihan dari database nasional…':
+     {lookupStatus==='loading'?'Mencari pilihan dari database…':
       lookupStatus==='error'?lookupError:
-      lookupStatus==='ready'?(suggestions.length?'Pilih satu kode pos dari hasil pencarian.':'Tidak ditemukan. Coba nama wilayah lain.'):
+      lookupStatus==='ready'?(suggestions.length?'Pilih satu kode pos dari hasil pencarian.':(lookupScope==='limited'?'Belum tersedia pada referensi terbatas.':'Tidak ditemukan. Coba nama wilayah lain.')):
       'Ketik minimal 2 digit kode pos atau 3 huruf nama wilayah.'}
     </p>
     {lookupStatus==='ready'&&suggestions.length>0&&<div className="mt-2 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1" aria-label="Hasil pencarian kode pos">
