@@ -24,7 +24,14 @@ test('Scoping displays selling estimates and keeps internal cost controls role-g
     assert.equal(response?.status(),200);
     await page.getByText('Standard (tier', {exact:false}).waitFor();
     assert.equal(await page.getByText('HPP A–E',{exact:true}).count(),Number(canViewCost));
-    assert.equal(await page.getByLabel('B · Komisi Sales & Partner',{exact:true}).count(),Number(canViewCost));
+    const cost=page.getByLabel('B · Komisi Sales & Partner (IDR)',{exact:true});
+    assert.equal(await cost.count(),Number(canViewCost));
+    if(canViewCost){
+     await cost.fill('90090000');
+     assert.equal(await cost.inputValue(),'90.090.000');
+     await cost.blur();
+     assert.equal(await cost.inputValue(),'90.090.000,00');
+    }
    }finally{await page.close();}
   }
  }finally{await browser.close();}
