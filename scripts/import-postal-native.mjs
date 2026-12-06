@@ -1,4 +1,4 @@
-// Native PostgreSQL import. No production write path; approved promotion is separate.
+// Native PostgreSQL import. Production requires an explicitly approved, separately configured promotion.
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 export const version='33d362f827030606ab15a4f29a42c22c2eba3c7b';
@@ -44,10 +44,24 @@ if(!matches.length)throw Error('Kode pos regresi 42117 tidak ada di sumber; impo
 
 return rows;
 }
+export function resolveImportTarget(scope, checksum, env=process.env){
+ if(!['staging','production'].includes(scope))throw Error('Invalid import scope');
+ const production=scope==='production';
+ const prefix=production?'RTICORE_POSTAL_PRODUCTION':'RTICORE_POSTAL_STAGING';
+ const url=production?env.RTICORE_POSTAL_PRODUCTION_DATABASE_URL:env.RTICORE_STAGING_DATABASE_URL;
+ const expectedHost=env[prefix+'_EXPECTED_HOST'];
+ const expectedDb=production?env.RTICORE_POSTAL_PRODUCTION_EXPECTED_DATABASE:env.RTICORE_STAGING_EXPECTED_DATABASE;
+ if(!url||!expectedHost||!expectedDb||env.RTICORE_POSTAL_SOURCE_SHA256!==checksum||env.RTICORE_POSTAL_IMPORT_SCOPE!==scope)throw Error('Explicit target and verified dataset checksum required');
+ if(production&&(!env.RTICORE_POSTAL_PRODUCTION_APPROVAL_REF?.trim()||env.RTICORE_POSTAL_PRODUCTION_APPROVED_SHA256!==checksum))throw Error('Production source approval and change record required');
+ const u=new URL(url);
+ if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname!==expectedHost||decodeURIComponent(u.pathname.slice(1))!==expectedDb||u.searchParams.getAll('sslmode').length!==1||u.searchParams.get('sslmode')!=='verify-full'||[...u.searchParams.keys()].some(k=>k!=='sslmode')||u.hash||env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw Error('Import target mismatch or TLS verification missing');
+ u.search='';
+ return {connectionString:u.toString(),expectedDb};
+}
 export async function main(){
  const args=process.argv.slice(2);
- if(args.some(a=>!['--apply-staging'].includes(a)))throw Error('Unknown option');
- const apply=args.includes('--apply-staging');
+ if(args.length>1||args.some(a=>!['--apply-staging','--apply-production'].includes(a)))throw Error('Unknown or conflicting option');
+ const scope=args.includes('--apply-production')?'production':args.includes('--apply-staging')?'staging':null;
  const response=await fetch(source,{signal:AbortSignal.timeout(120000),redirect:'error'});
  if(!response.ok)throw Error('Source HTTP '+response.status);
  const bytes=Buffer.from(await response.arrayBuffer());
@@ -58,17 +72,11 @@ export async function main(){
  const counts={rows:rows.length,provinces:new Set(rows.map(r=>r[2])).size,postalCodes:new Set(rows.map(r=>r[1])).size};
  if(counts.rows!==83712||counts.postalCodes!==10668)throw Error('Pinned postal dataset coverage mismatch');
  if(!rows.some(r=>r[1]==='40111'&&r[8].toLowerCase()==='braga'))throw Error('40111 regression missing');
- console.log(JSON.stringify({source,checksum,...counts,mode:apply?'staging':'validate-only'}));
- if(!apply)return;
- const url=process.env.RTICORE_STAGING_DATABASE_URL;
- const expectedHost=process.env.RTICORE_POSTAL_STAGING_EXPECTED_HOST;
- const expectedDb=process.env.RTICORE_STAGING_EXPECTED_DATABASE;
- if(!url||!expectedHost||!expectedDb||process.env.RTICORE_POSTAL_SOURCE_SHA256!==checksum||process.env.RTICORE_POSTAL_IMPORT_SCOPE!=='staging')throw Error('Explicit staging target and verified dataset checksum required');
- const u=new URL(url);
- if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname!==expectedHost||decodeURIComponent(u.pathname.slice(1))!==expectedDb||u.searchParams.getAll('sslmode').length!==1||u.searchParams.get('sslmode')!=='verify-full'||[...u.searchParams.keys()].some(k=>k!=='sslmode')||u.hash||process.env.NODE_TLS_REJECT_UNAUTHORIZED==='0')throw Error('Staging target mismatch or TLS verification missing');
- u.search='';
+ console.log(JSON.stringify({source,checksum,...counts,mode:scope||'validate-only'}));
+ if(!scope)return;
+ const {connectionString,expectedDb}=resolveImportTarget(scope,checksum);
  const {Client}=await import('pg');
- const db=new Client({connectionString:u.toString(),ssl:{rejectUnauthorized:true}});
+ const db=new Client({connectionString,ssl:{rejectUnauthorized:true}});
  const cols=['region_code','postal_code','province_code','province_name','regency_code','regency_name','district_code','district_name','village_name','village_kind','source_version'];
  await db.connect();
  try{
@@ -93,7 +101,7 @@ export async function main(){
   if(Number(v.rows)!==counts.rows||Number(v.provinces)!==38||Number(v.postal_codes)!==counts.postalCodes||Number(compact.codes)!==counts.postalCodes||Number(compact.rows)!==counts.rows)throw Error('Imported coverage mismatch');
   await db.query("INSERT INTO rticore_postal_import_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[version,counts.rows,counts.provinces,counts.postalCodes]);
   await db.query('COMMIT');
-  console.log(JSON.stringify({result:'staging-import-committed',...counts,checksum}));
+  console.log(JSON.stringify({result:scope+'-import-committed',...counts,checksum}));
  }catch(e){await db.query('ROLLBACK');throw e;}finally{await db.end();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Postal import failed closed; inspect privately. No success receipt issued.');process.exitCode=1;});
