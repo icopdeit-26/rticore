@@ -1,0 +1,1523 @@
+{
+  "scope": "read_only_catalog_evidence_not_policy_approval",
+  "observed_date": "2026-12-06",
+  "branch_name": "v161-business-rls-rehearsal-20261130",
+  "branch_id": "br-wandering-recipe-bij1d63e",
+  "production_mutation": false,
+  "counts": {
+    "residual": 82,
+    "tenant_or_parent_review": 81,
+    "source_entity_review": 1,
+    "with_foreign_keys": 53,
+    "without_foreign_keys": 29
+  },
+  "limitations": [
+    "FK metadata is a candidate dependency, not proof of legal-entity isolation.",
+    "Direct tenant-only policy may expose data across legal entities; inspect server-side authorization and parent joins.",
+    "CAMS candidate RLS has passed disposable CI; rehearsal policy is not enabled."
+  ],
+  "tables": [
+    {
+      "table_name": "rticore_actual_costs",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_actual_costs_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (opportunity_id) REFERENCES rticore_sales_opportunities(id)"
+        },
+        {
+          "parent": "rticore_actual_costs",
+          "validated": true,
+          "constraint": "rticore_actual_costs_reverses_id_fkey",
+          "definition": "FOREIGN KEY (reverses_id) REFERENCES rticore_actual_costs(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_audit_log",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_billing_payments",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_billing_payments",
+          "validated": true,
+          "constraint": "rticore_billing_payments_reversal_of_fkey",
+          "definition": "FOREIGN KEY (reversal_of) REFERENCES rticore_billing_payments(id)"
+        },
+        {
+          "parent": "rticore_billing_invoices",
+          "validated": true,
+          "constraint": "rticore_billing_payments_tenant_id_invoice_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, invoice_id) REFERENCES rticore_billing_invoices(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_boq",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_cams_finance_inbox",
+      "scope_columns": [
+        "legal_entity_id",
+        "source_tenant_id"
+      ],
+      "scope_candidate": "source_entity_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_customer_records",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_accounts",
+          "validated": true,
+          "constraint": "rticore_customer_records_tenant_id_customer_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, customer_id) REFERENCES rticore_sales_accounts(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_customer_records_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_customer_relations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_accounts",
+          "validated": true,
+          "constraint": "rticore_customer_relations_tenant_id_child_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, child_id) REFERENCES rticore_sales_accounts(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_sales_accounts",
+          "validated": true,
+          "constraint": "rticore_customer_relations_tenant_id_parent_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, parent_id) REFERENCES rticore_sales_accounts(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_delivery_projects",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_releases",
+          "validated": true,
+          "constraint": "rticore_delivery_projects_release_id_fkey",
+          "definition": "FOREIGN KEY (release_id) REFERENCES rticore_sales_releases(id)"
+        },
+        {
+          "parent": "rticore_sales_accounts",
+          "validated": true,
+          "constraint": "rticore_delivery_projects_tenant_id_customer_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, customer_id) REFERENCES rticore_sales_accounts(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_delivery_projects_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_document_access_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_document_governance",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_document_vault",
+          "validated": true,
+          "constraint": "rticore_document_governance_document_id_fkey",
+          "definition": "FOREIGN KEY (document_id) REFERENCES rticore_document_vault(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_document_library",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_document_library_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_document_vault",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_releases",
+          "validated": true,
+          "constraint": "rticore_document_vault_release_id_fkey",
+          "definition": "FOREIGN KEY (release_id) REFERENCES rticore_sales_releases(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_document_vault_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_access_change_requests",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_erp_capability_grants",
+          "validated": true,
+          "constraint": "rticore_erp_access_change_requests_tenant_id_grant_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, grant_id) REFERENCES rticore_erp_capability_grants(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_access_changes",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_capability_grants",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_members",
+          "validated": true,
+          "constraint": "rticore_erp_capability_grants_email_fkey",
+          "definition": "FOREIGN KEY (email) REFERENCES rticore_members(email)"
+        },
+        {
+          "parent": "rticore_erp_org_units",
+          "validated": true,
+          "constraint": "rticore_erp_capability_grants_tenant_id_unit_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, unit_id) REFERENCES rticore_erp_org_units(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_hr_employee_profiles",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_members",
+          "validated": true,
+          "constraint": "rticore_erp_hr_employee_profiles_email_fkey",
+          "definition": "FOREIGN KEY (email) REFERENCES rticore_members(email)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_hr_leave_requests",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_erp_hr_employee_profiles",
+          "validated": true,
+          "constraint": "rticore_erp_hr_leave_requests_tenant_id_employee_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, employee_id) REFERENCES rticore_erp_hr_employee_profiles(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_org_units",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_erp_org_units",
+          "validated": true,
+          "constraint": "rticore_erp_org_units_tenant_id_parent_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, parent_id) REFERENCES rticore_erp_org_units(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_role_matrix",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_role_policy_changes",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_security_connectors",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_delivery_projects",
+          "validated": true,
+          "constraint": "rticore_erp_security_connectors_tenant_id_project_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, project_id) REFERENCES rticore_delivery_projects(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_security_ingestion_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_erp_security_connectors",
+          "validated": true,
+          "constraint": "rticore_erp_security_ingestion_even_tenant_id_connector_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, connector_id) REFERENCES rticore_erp_security_connectors(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_cyber_cases",
+          "validated": true,
+          "constraint": "rticore_erp_security_ingestion_events_tenant_id_case_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, case_id) REFERENCES rticore_cyber_cases(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_erp_staff_org",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_members",
+          "validated": true,
+          "constraint": "rticore_erp_staff_org_email_fkey",
+          "definition": "FOREIGN KEY (email) REFERENCES rticore_members(email)"
+        },
+        {
+          "parent": "rticore_erp_org_units",
+          "validated": true,
+          "constraint": "rticore_erp_staff_org_tenant_id_unit_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, unit_id) REFERENCES rticore_erp_org_units(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_feasibility_costs",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_feasibility_costs_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_vendor_offers",
+          "validated": true,
+          "constraint": "rticore_feasibility_costs_tenant_id_supplier_offer_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, supplier_offer_id) REFERENCES rticore_vendor_offers(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_feasibility_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_finance_ar_invoice_lines",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_billing_invoices",
+          "validated": true,
+          "constraint": "rticore_finance_ar_invoice_lines_tenant_id_invoice_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, invoice_id) REFERENCES rticore_billing_invoices(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_finance_ar_payment_allocations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_billing_invoices",
+          "validated": true,
+          "constraint": "rticore_finance_ar_payment_allocation_tenant_id_invoice_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, invoice_id) REFERENCES rticore_billing_invoices(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_billing_payments",
+          "validated": true,
+          "constraint": "rticore_finance_ar_payment_allocations_payment_id_fkey",
+          "definition": "FOREIGN KEY (payment_id) REFERENCES rticore_billing_payments(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_finance_docking_connections",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_finance_exchange_rates",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_finance_intercompany_eliminations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_erp_org_units",
+          "validated": true,
+          "constraint": "rticore_finance_intercompany__tenant_id_counterparty_entit_fkey",
+          "definition": "FOREIGN KEY (tenant_id, counterparty_entity_id) REFERENCES rticore_erp_org_units(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_erp_org_units",
+          "validated": true,
+          "constraint": "rticore_finance_intercompany_el_tenant_id_source_entity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, source_entity_id) REFERENCES rticore_erp_org_units(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_finance_vendor_bank_accounts",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_vendors",
+          "validated": true,
+          "constraint": "rticore_finance_vendor_bank_accounts_tenant_id_vendor_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, vendor_id) REFERENCES rticore_vendors(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_flexguard_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_billing_invoices",
+          "validated": true,
+          "constraint": "rticore_flexguard_events_invoice_id_fkey",
+          "definition": "FOREIGN KEY (invoice_id) REFERENCES rticore_billing_invoices(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_flexguard_events_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (opportunity_id) REFERENCES rticore_sales_opportunities(id)"
+        },
+        {
+          "parent": "rticore_flexguard_events",
+          "validated": true,
+          "constraint": "rticore_flexguard_events_source_event_id_fkey",
+          "definition": "FOREIGN KEY (source_event_id) REFERENCES rticore_flexguard_events(id)"
+        },
+        {
+          "parent": "rticore_flexguard_wallets",
+          "validated": true,
+          "constraint": "rticore_flexguard_events_tenant_id_wallet_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, wallet_id) REFERENCES rticore_flexguard_wallets(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_flexguard_wallets",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_service_contracts",
+          "validated": true,
+          "constraint": "rticore_flexguard_wallets_tenant_id_contract_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, contract_id) REFERENCES rticore_service_contracts(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_sales_accounts",
+          "validated": true,
+          "constraint": "rticore_flexguard_wallets_tenant_id_customer_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, customer_id) REFERENCES rticore_sales_accounts(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_hr_employees",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_members",
+          "validated": true,
+          "constraint": "rticore_hr_employees_email_fkey",
+          "definition": "FOREIGN KEY (email) REFERENCES rticore_members(email)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_hr_leave_requests",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_hr_employees",
+          "validated": true,
+          "constraint": "rticore_hr_leave_requests_tenant_id_email_fkey",
+          "definition": "FOREIGN KEY (tenant_id, email) REFERENCES rticore_hr_employees(tenant_id, email)"
+        },
+        {
+          "parent": "rticore_hr_leave_policies",
+          "validated": true,
+          "constraint": "rticore_hr_leave_requests_tenant_id_policy_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, policy_id) REFERENCES rticore_hr_leave_policies(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_hr_skills",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_hr_employees",
+          "validated": true,
+          "constraint": "rticore_hr_skills_tenant_id_email_fkey",
+          "definition": "FOREIGN KEY (tenant_id, email) REFERENCES rticore_hr_employees(tenant_id, email)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_lead_disqualifications",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_lead_disqualifications_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_lead_intelligence_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_lead_intelligence_events_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_lead_nurture_plans",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_lead_nurture_plans_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_lead_sla_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_lead_sla_history_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_marketing_activities",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_marketing_activities_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_marketing_campaigns",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_marketing_lead_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_marketing_lead_events_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_marketing_leads",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_campaigns",
+          "validated": true,
+          "constraint": "rticore_marketing_leads_campaign_id_fkey",
+          "definition": "FOREIGN KEY (campaign_id) REFERENCES rticore_marketing_campaigns(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_number_reservations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_operations_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_opportunity_emails",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_releases",
+          "validated": true,
+          "constraint": "rticore_opportunity_emails_release_id_fkey",
+          "definition": "FOREIGN KEY (release_id) REFERENCES rticore_sales_releases(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_opportunity_emails_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_opportunity_relations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_opportunity_relations_tenant_id_source_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, source_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_opportunity_relations_tenant_id_target_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, target_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_partner_records",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_vendor_offers",
+          "validated": true,
+          "constraint": "rticore_partner_records_tenant_id_offer_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, offer_id) REFERENCES rticore_vendor_offers(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_partner_records_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_vendors",
+          "validated": true,
+          "constraint": "rticore_partner_records_tenant_id_vendor_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, vendor_id) REFERENCES rticore_vendors(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_procurement_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_report_definitions",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_resource_people",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_accounts",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_activities",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_activity_alerts",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_sales_activity_alerts_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        },
+        {
+          "parent": "rticore_sales_activity_tasks",
+          "validated": true,
+          "constraint": "rticore_sales_activity_alerts_task_id_fkey",
+          "definition": "FOREIGN KEY (task_id) REFERENCES rticore_sales_activity_tasks(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_activity_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_activity_tasks",
+          "validated": true,
+          "constraint": "rticore_sales_activity_events_task_id_fkey",
+          "definition": "FOREIGN KEY (task_id) REFERENCES rticore_sales_activity_tasks(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_activity_policy",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_activity_tasks",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_sales_activity_tasks_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_sales_activity_tasks_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (opportunity_id) REFERENCES rticore_sales_opportunities(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_ai_audit",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_audit",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_award_documents",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_releases",
+          "validated": true,
+          "constraint": "rticore_sales_award_documents_release_id_fkey",
+          "definition": "FOREIGN KEY (release_id) REFERENCES rticore_sales_releases(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_sales_award_documents_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_documents",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_forecast_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_sales_forecast_events_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_lead_links",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_sales_lead_links_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        },
+        {
+          "parent": "rticore_sales_accounts",
+          "validated": true,
+          "constraint": "rticore_sales_lead_links_tenant_id_customer_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, customer_id) REFERENCES rticore_sales_accounts(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_sales_lead_links_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_lead_sla",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_marketing_leads",
+          "validated": true,
+          "constraint": "rticore_sales_lead_sla_lead_id_fkey",
+          "definition": "FOREIGN KEY (lead_id) REFERENCES rticore_marketing_leads(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_negotiations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_opportunity_emails",
+          "validated": true,
+          "constraint": "rticore_sales_negotiations_communication_id_fkey",
+          "definition": "FOREIGN KEY (communication_id) REFERENCES rticore_opportunity_emails(id)"
+        },
+        {
+          "parent": "rticore_sales_releases",
+          "validated": true,
+          "constraint": "rticore_sales_negotiations_release_id_fkey",
+          "definition": "FOREIGN KEY (release_id) REFERENCES rticore_sales_releases(id)"
+        },
+        {
+          "parent": "rticore_sales_submissions",
+          "validated": true,
+          "constraint": "rticore_sales_negotiations_submission_id_fkey",
+          "definition": "FOREIGN KEY (submission_id) REFERENCES rticore_sales_submissions(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_sales_negotiations_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_opportunities",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_accounts",
+          "validated": true,
+          "constraint": "rticore_sales_opportunities_tenant_id_company_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, company_id) REFERENCES rticore_sales_accounts(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_po_check_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_po_checks",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_award_documents",
+          "validated": true,
+          "constraint": "rticore_sales_po_checks_award_id_fkey",
+          "definition": "FOREIGN KEY (award_id) REFERENCES rticore_sales_award_documents(id)"
+        },
+        {
+          "parent": "rticore_sales_releases",
+          "validated": true,
+          "constraint": "rticore_sales_po_checks_release_id_fkey",
+          "definition": "FOREIGN KEY (release_id) REFERENCES rticore_sales_releases(id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_releases",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_boq",
+          "validated": true,
+          "constraint": "rticore_sales_releases_boq_id_fkey",
+          "definition": "FOREIGN KEY (boq_id) REFERENCES rticore_boq(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_sales_releases_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_revenue",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_releases",
+          "validated": true,
+          "constraint": "rticore_sales_revenue_release_id_fkey",
+          "definition": "FOREIGN KEY (release_id) REFERENCES rticore_sales_releases(id)"
+        },
+        {
+          "parent": "rticore_sales_revenue",
+          "validated": true,
+          "constraint": "rticore_sales_revenue_reversal_of_fkey",
+          "definition": "FOREIGN KEY (reversal_of) REFERENCES rticore_sales_revenue(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_sales_revenue_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_submissions",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_boq",
+          "validated": true,
+          "constraint": "rticore_sales_submissions_boq_id_fkey",
+          "definition": "FOREIGN KEY (boq_id) REFERENCES rticore_boq(id)"
+        },
+        {
+          "parent": "rticore_sales_releases",
+          "validated": true,
+          "constraint": "rticore_sales_submissions_release_id_fkey",
+          "definition": "FOREIGN KEY (release_id) REFERENCES rticore_sales_releases(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_sales_submissions_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_target_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_targets",
+          "validated": true,
+          "constraint": "rticore_sales_target_events_tenant_id_period_owner_email_fkey",
+          "definition": "FOREIGN KEY (tenant_id, period, owner_email) REFERENCES rticore_sales_targets(tenant_id, period, owner_email)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_targets",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_members",
+          "validated": true,
+          "constraint": "rticore_sales_targets_owner_email_fkey",
+          "definition": "FOREIGN KEY (owner_email) REFERENCES rticore_members(email)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_sales_team_managers",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_scoping_model_settings",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_scoping_models",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_service_contracts",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_sales_accounts",
+          "validated": true,
+          "constraint": "rticore_service_contracts_tenant_id_customer_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, customer_id) REFERENCES rticore_sales_accounts(tenant_id, id)"
+        },
+        {
+          "parent": "rticore_delivery_projects",
+          "validated": true,
+          "constraint": "rticore_service_contracts_tenant_id_project_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, project_id) REFERENCES rticore_delivery_projects(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_setting_versions",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_tender_checklist",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [
+        {
+          "parent": "rticore_tender_compliance_items",
+          "validated": true,
+          "constraint": "rticore_tender_checklist_source_clause_id_fkey",
+          "definition": "FOREIGN KEY (source_clause_id) REFERENCES rticore_tender_compliance_items(id)"
+        },
+        {
+          "parent": "rticore_sales_opportunities",
+          "validated": true,
+          "constraint": "rticore_tender_checklist_tenant_id_opportunity_id_fkey",
+          "definition": "FOREIGN KEY (tenant_id, opportunity_id) REFERENCES rticore_sales_opportunities(tenant_id, id)"
+        }
+      ],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_tender_readiness_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    },
+    {
+      "table_name": "rticore_vendors",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "scope_candidate": "tenant_or_parent_review",
+      "foreign_keys": [],
+      "app_insert": true,
+      "app_update": true,
+      "app_delete": true
+    }
+  ]
+}
