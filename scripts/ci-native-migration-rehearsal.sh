@@ -83,6 +83,8 @@ node --experimental-strip-types --test tests/cams-inbox-authenticated-http.test.
 q -f tests/cams-inbox-rls-acceptance.sql
 # Candidate AR parent-entity RLS with synthetic commercial fixture; rollback all DDL.
 q -f tests/v260-ar-parent-scope-acceptance.sql
+# Candidate tenant-global docking configuration SELECT isolation; rollback all test DDL.
+q -f tests/v263-docking-tenant-scope-acceptance.sql
 mkdir -p artifacts/wave09
 fingerprint() {
  local target="$1" table count hash
