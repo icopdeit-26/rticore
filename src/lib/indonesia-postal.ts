@@ -21,6 +21,18 @@ export async function assertPostalReferenceReady(db:D1DB){
  if(!meta)throw new Error('Referensi wilayah nasional belum siap. Hubungi Administrator.');
  return meta.source_version;
 }
+export type PostalReferenceScope='national'|'limited';
+const verifiedColumns='region_code,postal_code,province_code,province_name,regency_code,regency_name,district_code,district_name,village_name,village_kind';
+export async function getPostalReferenceScope(db:D1DB):Promise<PostalReferenceScope>{
+ const meta=await db.prepare("SELECT source_version FROM rticore_postal_import_state WHERE singleton=1 AND status='ready' AND row_count>=80000 AND province_count=38 AND postal_count>0").first<{source_version:string}>();
+ if(meta)return 'national';
+ // A limited verified reference is deliberately separate from the national readiness marker.
+ try{
+  const row=await db.prepare('SELECT 1 AS present FROM rticore_postal_verified_subset LIMIT 1').first<{present:number}>();
+  if(row)return 'limited';
+ }catch{/* absent on legacy deployment; fail closed */}
+ throw new Error('Referensi wilayah nasional belum siap. Hubungi Administrator.');
+}
 async function hasCompactPostalReference(db:D1DB):Promise<boolean>{
  const row=await db.prepare('SELECT 1 AS present FROM rticore_postal_lookup LIMIT 1').first<{present:number}>();
  return !!row;
@@ -32,7 +44,12 @@ async function hasCompactPostalReference(db:D1DB):Promise<boolean>{
  */
 export async function findPostalAreasByCode(db:D1DB,postal:string):Promise<PostalArea[]>{
  if(!postalRegex.test(postal))throw new Error('Kode pos harus terdiri dari 5 angka.');
- await assertPostalReferenceReady(db);
+ const scope=await getPostalReferenceScope(db);
+ if(scope==='limited'){
+  const rows=await db.prepare('SELECT '+verifiedColumns+' FROM rticore_postal_verified_subset WHERE postal_code=? ORDER BY region_code LIMIT 501').bind(postal).all<PostalArea>();
+  if(rows.results.length>500)throw new Error('Terlalu banyak wilayah untuk satu kode pos.');
+  return rows.results;
+ }
  if(await hasCompactPostalReference(db)){
   const row=await db.prepare('SELECT areas_json,village_count FROM rticore_postal_lookup WHERE postal_code=?')
    .bind(postal).first<{areas_json:string;village_count:number}>();
@@ -78,9 +95,9 @@ export function validPostalSearchQuery(raw:string):boolean{
 export async function searchPostalSuggestions(db:D1DB,raw:string):Promise<PostalSuggestion[]>{
  const query=raw.trim().replace(/\s+/g,' ');
  if(!validPostalSearchQuery(query))throw new Error('Cari minimal 2 angka atau 3 huruf wilayah (maksimal 50 karakter).');
- await assertPostalReferenceReady(db);
+ const scope=await getPostalReferenceScope(db);
  const digits=/^[0-9]+$/.test(query);
- const compact=await hasCompactPostalReference(db);
+ const compact=scope==='national'&&await hasCompactPostalReference(db);
  const suggestions=new Map<string,PostalSuggestion>();
  const matches=(area:PostalArea)=>[area.village_name,area.district_name,area.regency_name,area.province_name]
   .some(value=>value.toLocaleLowerCase('id-ID').includes(query.toLocaleLowerCase('id-ID')));
@@ -101,9 +118,10 @@ export async function searchPostalSuggestions(db:D1DB,raw:string):Promise<Postal
    if(suggestions.size>=25)break;
   }
  }else{
+  const table=scope==='limited'?'rticore_postal_verified_subset':'rticore_postal_areas';
   const sql=digits
-   ?'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM rticore_postal_areas WHERE postal_code LIKE ? ORDER BY postal_code LIMIT 150'
-   :'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM rticore_postal_areas WHERE LOWER(province_name) LIKE LOWER(?) OR LOWER(regency_name) LIKE LOWER(?) OR LOWER(district_name) LIKE LOWER(?) OR LOWER(village_name) LIKE LOWER(?) ORDER BY postal_code LIMIT 150';
+   ?'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM '+table+' WHERE postal_code LIKE ? ORDER BY postal_code LIMIT 150'
+   :'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM '+table+' WHERE LOWER(province_name) LIKE LOWER(?) OR LOWER(regency_name) LIKE LOWER(?) OR LOWER(district_name) LIKE LOWER(?) OR LOWER(village_name) LIKE LOWER(?) ORDER BY postal_code LIMIT 150';
   const args=digits?[query+'%']:Array(4).fill('%'+query+'%');
   const rows=await db.prepare(sql).bind(...args).all<Pick<PostalArea,'postal_code'|'province_name'|'regency_name'|'district_name'|'village_name'|'village_kind'>>();
   for(const row of rows.results){
