@@ -68,3 +68,6 @@ test('complete ledger rejects receipts applied in reverse chronological order ac
  const valid={...second,applied_at:new Date('2026-11-29T10:00:00.003Z')};
  assert.equal(compareLedger(selected,[valid,first],()=>true).complete,true);
 });
+
+// Read-only offline ledger regression in native schema CI.
+import './native-ledger-offline-audit.test.mjs';
