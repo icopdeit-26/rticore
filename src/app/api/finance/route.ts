@@ -43,6 +43,7 @@ const FINANCE_ACTION_POLICY: Record<string, readonly [FinanceMenuId, string]> = 
   create_profit_center: ['F02', 'makeOrAdmin'],
   register_coa_hierarchy: ['F02', 'make'],
   register_exchange_rate: ['F02', 'make'],
+  approve_exchange_rate: ['F02', 'approve'],
   create_posting_rule: ['F03', 'make'],
   approve_posting_rule: ['F03', 'approve'],
   create_dimensional_journal: ['F03', 'make'],
@@ -531,7 +532,7 @@ export async function POST(req: Request) {
       legalEntityId = v.source_entity_id;
     }
     // Tenant-wide actions still require an approved entity and an authenticated role.
-    if (legalEntityId === null && ['register_exchange_rate','configure_docking','ai_financial_query'].includes(action)) {
+    if (legalEntityId === null && ['register_exchange_rate','approve_exchange_rate','configure_docking','ai_financial_query'].includes(action)) {
       const entities = await financeEntities(a.identity);
       if (entities.length === 1) legalEntityId = entities[0].id;
     }
@@ -733,42 +734,36 @@ export async function POST(req: Request) {
       return erpReply({ success: true, id: v.account_id }, 201);
     }
 
-    if (action === 'register_exchange_rate') {
-      erpAssert(roleDef.canMake, 'Hanya Maker Finance yang dapat mendaftarkan kurs', 403);
-      erpAssert(
-        erpText(v.from_currency, 3, 3) &&
-          erpDate(v.effective_date) &&
-          erpPositiveCents(v.rate_micro) &&
-          erpText(v.source_reference, 3, 120),
-        'Parameter kurs mata uang tidak valid',
-      );
-      const id = crypto.randomUUID();
-      await erpAtom(
-        a.identity,
-        '1=1',
-        [],
-        [
-          db
-            .prepare(
-              'INSERT INTO rticore_finance_exchange_rates(id,tenant_id,from_currency,to_currency,effective_date,rate_micro,source_reference,created_by) VALUES(?,?,?,?,?,?,?,?)',
-            )
-            .bind(
-              id,
-              TENANT,
-              String(v.from_currency).toUpperCase(),
-              String(v.to_currency || 'IDR').toUpperCase(),
-              v.effective_date as string,
-              Number(v.rate_micro),
-              String(v.source_reference).trim(),
-              email,
-            ),
-        ],
-        'rti_finance',
-        id,
-        'FX_RATE_CREATE',
-        { from: v.from_currency, rate_micro: v.rate_micro },
-      );
-      return erpReply({ success: true, id }, 201);
+    // This existing master is tenant-wide, not legal-entity-specific. A role for
+    // one entity alone must never authorize a change to the shared rate table.
+    if (action === 'register_exchange_rate' || action === 'approve_exchange_rate') {
+      const approving=action==='approve_exchange_rate';
+      const scopeGuard="EXISTS(SELECT 1 FROM rticore_erp_org_units u WHERE u.tenant_id=? AND u.kind='legal_entity' AND u.active=1) AND NOT EXISTS(SELECT 1 FROM rticore_erp_org_units u WHERE u.tenant_id=? AND u.kind='legal_entity' AND u.active=1 AND NOT EXISTS(SELECT 1 FROM rticore_finance_role_assignments a WHERE a.tenant_id=u.tenant_id AND a.legal_entity_id=u.id AND lower(a.email)=? AND a.status='approved' AND a.business_unit_id IS NULL AND a.department_id IS NULL AND "+(approving?"a.finance_role IN ('cfo','financial_controller')":"a.finance_role='financial_controller'")+"))";
+      const scopeArgs=[TENANT,TENANT,email.toLowerCase()];
+      const scope=await db.prepare('SELECT CASE WHEN ('+scopeGuard+') THEN 1 ELSE 0 END AS allowed').bind(...scopeArgs).first<{allowed:number}>();
+      erpAssert(Number(scope?.allowed)===1,'Master kurs bersama memerlukan penugasan Finance yang disetujui untuk seluruh legal entity aktif',403);
+      const currencies=['USD','EUR','SGD','JPY','GBP','AUD','CNY','HKD','MYR','SAR'];
+      const validRate=(from:unknown,to:unknown,date:unknown,rate:unknown,source:unknown)=>typeof from==='string'&&currencies.includes(from)&&to==='IDR'&&erpDate(date)&&erpPositiveCents(rate)&&Number(rate)<=10_000_000_000_000&&erpText(source,3,120);
+      if(!approving){
+        const from=String(v.from_currency||'').toUpperCase();
+        const to=String(v.to_currency||'IDR').toUpperCase();
+        erpAssert(validRate(from,to,v.effective_date,v.rate_micro,v.source_reference),'Parameter kurs mata uang tidak valid');
+        const id=crypto.randomUUID();
+        await erpAtom(a.identity,scopeGuard,scopeArgs,[
+          db.prepare('INSERT INTO rticore_finance_exchange_rates(id,tenant_id,from_currency,to_currency,effective_date,rate_micro,source_reference,created_by) VALUES(?,?,?,?,?,?,?,?)')
+            .bind(id,TENANT,from,to,v.effective_date as string,Number(v.rate_micro),String(v.source_reference).trim(),email),
+        ],'rti_finance',id,'FX_RATE_CREATE',{from,to,effective_date:v.effective_date,rate_micro:v.rate_micro});
+        return erpReply({success:true,id},201);
+      }
+      erpAssert(erpId(v.id)&&erpText(v.review_notes,12,500),'ID kurs dan catatan review minimal 12 karakter wajib diisi');
+      const row=await db.prepare('SELECT id,from_currency,to_currency,effective_date,rate_micro,source_reference,created_by,status FROM rticore_finance_exchange_rates WHERE tenant_id=? AND id=?').bind(TENANT,v.id as string).first<{id:string;from_currency:string;to_currency:string;effective_date:string;rate_micro:number|string;source_reference:string;created_by:string;status:string}>();
+      erpAssert(row&&row.status==='draft','Kurs tidak ditemukan atau tidak berstatus draft',409);
+      erpAssert(row.created_by.toLowerCase()!==email.toLowerCase(),'Maker dilarang menyetujui kurs sendiri',403);
+      erpAssert(validRate(row.from_currency,row.to_currency,row.effective_date,Number(row.rate_micro),row.source_reference),'Kurs draft tidak memenuhi kebijakan referensi IDR',409);
+      await erpAtom(a.identity,scopeGuard+" AND EXISTS(SELECT 1 FROM rticore_finance_exchange_rates WHERE tenant_id=? AND id=? AND status='draft' AND lower(created_by)<>? AND from_currency=? AND to_currency=? AND effective_date=? AND rate_micro=? AND source_reference=?)",[...scopeArgs,TENANT,row.id,email.toLowerCase(),row.from_currency,row.to_currency,row.effective_date,Number(row.rate_micro),row.source_reference],[
+        db.prepare("UPDATE rticore_finance_exchange_rates SET status='approved',approved_by=? WHERE tenant_id=? AND id=? AND status='draft'").bind(email,TENANT,row.id),
+      ],'rti_finance',row.id,'FX_RATE_APPROVE',{from:row.from_currency,to:row.to_currency,effective_date:row.effective_date,rate_micro:Number(row.rate_micro),review_notes:String(v.review_notes).trim()});
+      return erpReply({success:true,id:row.id});
     }
 
     // =========================================================================
