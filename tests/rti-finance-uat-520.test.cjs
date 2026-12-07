@@ -272,17 +272,29 @@ test('Domain 01 (35 UAT Scenarios): Foundation, 18-Role RBAC, Menu Access & Tier
     );
     executed++;
 
-    await expect(
-      h.call('finance', 'POST', 'finance', {
-        action: 'register_exchange_rate',
-        from_currency: 'USD',
-        to_currency: 'IDR',
-        effective_date: '2026-11-01',
-        rate_micro: 15850_000000,
-        source_reference: 'BI-JISDOR-20261101',
-      }),
-      201,
-    );
+    const fxRequest={action:'register_exchange_rate',legal_entity_id:legal,from_currency:'USD',to_currency:'IDR',effective_date:'2026-11-01',rate_micro:15850_000000,source_reference:'UAT synthetic FX reference'};
+    // Existing single-entity Finance Manager assignment cannot mutate shared master.
+    await expect(h.call('finance','POST','finance',fxRequest),403);
+    const grant=(entity,actor,role)=>{
+      const def=core.getFinanceRoleDefinition(role);
+      h.sql.prepare("INSERT INTO rticore_finance_role_assignments(id,tenant_id,email,finance_role,legal_entity_id,approval_limit_cents,can_make,can_check,can_approve,can_post,status,requested_by,reviewed_by,review_notes) VALUES(?,?,?,?,?,?,?,?,?,?,'approved',?,?,?)")
+        .run('fx-'+role+'-'+entity,tenant,actor,role,entity,def.defaultLimitCents,Number(def.canMake),Number(def.canCheck),Number(def.canApprove),Number(def.canPost),users.admin,'independent-fixture-checker@synthetic.invalid','Independent fixture approval for shared FX master');
+    };
+    grant(legal,users.finance,'financial_controller');
+    await expect(h.call('finance','POST','finance',fxRequest),403);
+    grant(legal2,users.finance,'financial_controller');
+    const fx=await expect(h.call('finance','POST','finance',fxRequest),201);
+    const approval={action:'approve_exchange_rate',legal_entity_id:legal,id:fx.body.id,review_notes:'Independent FX reference review'};
+    await expect(h.call('finance','POST','finance',approval),403);
+    grant(legal,users.approver,'cfo');
+    await expect(h.call('finance','POST','approver',approval),403);
+    grant(legal2,users.approver,'cfo');
+    await expect(h.call('finance','POST','approver',approval),200);
+    await expect(h.call('finance','POST','approver',approval),409);
+    const stored=h.sql.prepare('SELECT status,approved_by,rate_micro FROM rticore_finance_exchange_rates WHERE id=?').get(fx.body.id);
+    assert.equal(stored.status,'approved');
+    assert.equal(stored.approved_by,users.approver);
+    assert.equal(Number(stored.rate_micro),fxRequest.rate_micro);
     executed++;
 
     assert.equal(executed, 35);
