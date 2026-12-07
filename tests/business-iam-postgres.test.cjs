@@ -144,3 +144,23 @@ test('password visibility controls preserve masked default, accessible toggle an
  assert.match(admin,/<PasswordVisibilityInput key=\{action\}/);
  assert.match(admin,/autoComplete="current-password"/);
 });
+
+test('mail readiness reports configuration only and never exposes credentials or sender',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'iam-mail-readiness-'));
+ try{
+  buildSync({entryPoints:['src/lib/iam-invite-mail.ts'],bundle:true,platform:'node',format:'cjs',outdir:dir,logLevel:'silent'});
+  const {inviteMailReadiness}=require(path.join(dir,'iam-invite-mail.js'));
+  const env={RTICORE_IAM_INVITE_EMAIL_ENABLED:'true',RTICORE_IAM_MAIL_API_KEY:'re_synthetic_key_123',RTICORE_IAM_MAIL_FROM:'activation@example.invalid',RTICORE_PUBLIC_ORIGIN:'https://qa.invalid'};
+  const ready=inviteMailReadiness(env);
+  assert.deepEqual(ready,{enabled:true,key_format_valid:true,sender_format_valid:true,origin_valid:true,configured:true,provider_verified:false,inbox_verified:false});
+  assert.equal(inviteMailReadiness({}).configured,false);
+  assert.equal(inviteMailReadiness({...env,RTICORE_IAM_MAIL_API_KEY:'wrong'}).configured,false);
+  assert.equal(inviteMailReadiness({...env,RTICORE_IAM_INVITE_EMAIL_ENABLED:'false'}).configured,false);
+  assert.equal(inviteMailReadiness({...env,RTICORE_PUBLIC_ORIGIN:'http://qa.invalid'}).origin_valid,false);
+  for(const value of Object.values(env).slice(1))assert.ok(!JSON.stringify(ready).includes(value));
+  const route=fs.readFileSync('src/app/api/boq/iam/route.ts','utf8');
+  const get=route.slice(route.indexOf('export async function GET'),route.indexOf('export async function POST'));
+  assert.ok(get.indexOf("a.identity.role!=='admin'||a.identity.rolePreview")<get.indexOf("get('diagnostics')"));
+  assert.match(get,/mail:inviteMailReadiness\(\)/);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
