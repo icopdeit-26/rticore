@@ -1931,19 +1931,18 @@ DROP TRIGGER IF EXISTS rticore_fin_role_no_delete ON rticore_finance_role_assign
 CREATE TRIGGER rticore_fin_role_no_delete BEFORE DELETE ON rticore_finance_role_assignments FOR EACH ROW EXECUTE FUNCTION rticore_fin_role_no_delete_fn();
 
 -- rticore_fin_role_review: BEFORE UPDATE ON rticore_finance_role_assignments
-CREATE OR REPLACE FUNCTION rticore_fin_role_review_fn() RETURNS trigger LANGUAGE plpgsql AS $fn$
-DECLARE _rc bigint := 0;
+CREATE OR REPLACE FUNCTION public.rticore_fin_role_review_fn()
+ RETURNS trigger LANGUAGE plpgsql SET search_path TO public, pg_catalog AS $guard$
 BEGIN
-  IF (NEW.version != OLD.version + 1 OR NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
- OR NEW.email IS DISTINCT FROM OLD.email OR NEW.finance_role IS DISTINCT FROM OLD.finance_role
- OR NEW.legal_entity_id IS DISTINCT FROM OLD.legal_entity_id OR NEW.requested_by IS DISTINCT FROM OLD.requested_by
- OR lower(NEW.reviewed_by) = lower(OLD.requested_by) OR lower(NEW.reviewed_by) = lower(OLD.email)
- OR NOT ((OLD.status = 'pending' AND NEW.status IN ('approved','revoked')) OR (OLD.status = 'approved' AND NEW.status = 'revoked'))) THEN
-    PERFORM rticore_raise('FIN_ROLE_SOD_VIOLATION');
-  END IF;
-  RETURN NEW;
-END
-$fn$;
+ IF NEW.version IS DISTINCT FROM OLD.version+1
+    OR (to_jsonb(NEW)-ARRAY['version','status','reviewed_by','review_notes','reviewed_at'])
+       IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['version','status','reviewed_by','review_notes','reviewed_at'])
+    OR nullif(btrim(NEW.reviewed_by),'') IS NULL
+    OR lower(btrim(NEW.reviewed_by)) IN (lower(btrim(OLD.requested_by)),lower(btrim(OLD.email)))
+    OR NOT ((OLD.status='pending' AND NEW.status IN ('approved','revoked')) OR (OLD.status='approved' AND NEW.status='revoked'))
+ THEN RAISE EXCEPTION 'FIN_ROLE_SOD_VIOLATION' USING ERRCODE='P0001'; END IF;
+ RETURN NEW;
+END $guard$;
 DROP TRIGGER IF EXISTS rticore_fin_role_review ON rticore_finance_role_assignments;
 CREATE TRIGGER rticore_fin_role_review BEFORE UPDATE ON rticore_finance_role_assignments FOR EACH ROW EXECUTE FUNCTION rticore_fin_role_review_fn();
 
