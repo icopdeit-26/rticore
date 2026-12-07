@@ -11,6 +11,16 @@ export function inviteMailConfig(env:Record<string,string|undefined>=process.env
   return {key,from,origin:origin.origin};
  }catch{return null;}
 }
+// Return only configuration state; never return secret or sender values.
+export function inviteMailReadiness(env:Record<string,string|undefined>=process.env){
+ const enabled=env.RTICORE_IAM_INVITE_EMAIL_ENABLED==='true';
+ const key=env.RTICORE_IAM_MAIL_API_KEY||'',from=env.RTICORE_IAM_MAIL_FROM||'';
+ let originValid=false;
+ try{const url=new URL(env.RTICORE_PUBLIC_ORIGIN||'');
+  originValid=url.protocol==='https:'&&!url.username&&!url.password&&url.pathname==='/'&&!url.search&&!url.hash;
+ }catch{/* Invalid or missing origin */}
+ return {enabled,key_format_valid:/^re_[A-Za-z0-9_-]{10,200}$/.test(key),sender_format_valid:validEmail(from)&&!/[\r\n,<>]/.test(from),origin_valid:originValid,configured:inviteMailConfig(env)!==null,provider_verified:false,inbox_verified:false};
+}
 export async function deliverInvitation(config:Config,email:string,token:string,send:typeof fetch=fetch):Promise<'accepted'|'unconfirmed'>{
  if(!validEmail(email)||/[\r\n,<>]/.test(email)||!validToken(token))return 'unconfirmed';
  // Email carries only the short-lived activation token, never password, MFA seed or TOTP.
