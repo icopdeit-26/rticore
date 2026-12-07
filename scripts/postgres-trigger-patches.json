@@ -1,13 +1,34 @@
 {
   "rticore_delivery_initial": [
-    ["AND json_extract(value,'$.amount')>0 THEN CAST(round(json_extract(value,'$.amount')*100) AS INTEGER)", "AND (json_extract(value,'$.amount'))::numeric>0 THEN CAST(round((json_extract(value,'$.amount'))::numeric*100) AS INTEGER)"]
+    [
+      "AND json_extract(value,'$.amount')>0 THEN CAST(round(json_extract(value,'$.amount')*100) AS INTEGER)",
+      "AND (json_extract(value,'$.amount'))::numeric>0 THEN CAST(round((json_extract(value,'$.amount'))::numeric*100) AS INTEGER)"
+    ]
   ],
   "rticore_flow_po_insert": [
-    ["a.document_number=NEW.po_number COLLATE NOCASE", "lower(a.document_number)=lower(NEW.po_number)"],
-    ["a.po_data_json=jsonb_build_object(", "a.po_data_json::jsonb=jsonb_build_object("]
+    [
+      "a.document_number=NEW.po_number COLLATE NOCASE",
+      "lower(a.document_number)=lower(NEW.po_number)"
+    ],
+    [
+      "a.po_data_json=jsonb_build_object(",
+      "a.po_data_json::jsonb=jsonb_build_object("
+    ]
   ],
   "rticore_project_source": [
-    ["s.baseline_json=NEW.baseline_json", "s.baseline_json::jsonb=NEW.baseline_json::jsonb"],
-    ["s.budget_json=NEW.budget_json", "s.budget_json::jsonb=NEW.budget_json::jsonb"]
+    [
+      "s.baseline_json=NEW.baseline_json",
+      "s.baseline_json::jsonb=NEW.baseline_json::jsonb"
+    ],
+    [
+      "s.budget_json=NEW.budget_json",
+      "s.budget_json::jsonb=NEW.budget_json::jsonb"
+    ]
+  ],
+  "rticore_fin_role_review": [
+    [
+      "CREATE OR REPLACE FUNCTION rticore_fin_role_review_fn() RETURNS trigger LANGUAGE plpgsql AS $fn$\nDECLARE _rc bigint := 0;\nBEGIN\n  IF (NEW.version != OLD.version + 1 OR NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id\n OR NEW.email IS DISTINCT FROM OLD.email OR NEW.finance_role IS DISTINCT FROM OLD.finance_role\n OR NEW.legal_entity_id IS DISTINCT FROM OLD.legal_entity_id OR NEW.requested_by IS DISTINCT FROM OLD.requested_by\n OR lower(NEW.reviewed_by) = lower(OLD.requested_by) OR lower(NEW.reviewed_by) = lower(OLD.email)\n OR NOT ((OLD.status = 'pending' AND NEW.status IN ('approved','revoked')) OR (OLD.status = 'approved' AND NEW.status = 'revoked'))) THEN\n    PERFORM rticore_raise('FIN_ROLE_SOD_VIOLATION');\n  END IF;\n  RETURN NEW;\nEND\n$fn$;",
+      "CREATE OR REPLACE FUNCTION public.rticore_fin_role_review_fn()\n RETURNS trigger LANGUAGE plpgsql SET search_path TO public, pg_catalog AS $guard$\nBEGIN\n IF NEW.version IS DISTINCT FROM OLD.version+1\n    OR (to_jsonb(NEW)-ARRAY['version','status','reviewed_by','review_notes','reviewed_at'])\n       IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['version','status','reviewed_by','review_notes','reviewed_at'])\n    OR nullif(btrim(NEW.reviewed_by),'') IS NULL\n    OR lower(btrim(NEW.reviewed_by)) IN (lower(btrim(OLD.requested_by)),lower(btrim(OLD.email)))\n    OR NOT ((OLD.status='pending' AND NEW.status IN ('approved','revoked')) OR (OLD.status='approved' AND NEW.status='revoked'))\n THEN RAISE EXCEPTION 'FIN_ROLE_SOD_VIOLATION' USING ERRCODE='P0001'; END IF;\n RETURN NEW;\nEND $guard$;"
+    ]
   ]
 }
