@@ -57,7 +57,10 @@ jobs:
           assert.equal(login.status,200);
           assert.ok(html.includes('Native Secure Login'),'native login view missing');
           assert.ok(html.includes('Masuk dengan MFA'),'MFA action missing');
-          assert.ok(html.includes('Kode 2FA'),'OTP input missing');
+          assert.ok(html.includes('Kode 2FA / aplikasi autentikator (6 digit)'),'OTP label missing');
+          assert.ok(/<input\b(?=[^>]*autocomplete="one-time-code")(?=[^>]*inputmode="numeric")(?=[^>]*maxlength="6")[^>]*>/i.test(html),'6-digit OTP input contract missing');
+          assert.ok(/<input\b(?=[^>]*type="password")(?=[^>]*autocomplete="current-password")[^>]*>/i.test(html),'password must be masked on initial render');
+          assert.ok(/<button\b(?=[^>]*type="button")(?=[^>]*aria-label="Tampilkan password")(?=[^>]*aria-pressed="false")[^>]*>/i.test(html),'accessible password toggle missing');
           const root=await fetch(base+'/',{redirect:'manual'});
           console.log('root HTTP',root.status,'location',root.headers.get('location'));
           assert.equal(root.status,307);
