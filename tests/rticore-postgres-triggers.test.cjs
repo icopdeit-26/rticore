@@ -46,6 +46,15 @@ test('generated trigger file is up to date with migrations',()=>{
     'Run: npm run pg:triggers');
 });
 
+test('generated Finance role review guard matches native 0056 and rejects grant mutations',async()=>{
+  const migration=fs.readFileSync(path.join(root,'sql/native-postgres/0056_finance_role_review_immutability.sql'),'utf8');
+  const generated=fs.readFileSync(path.join(root,'rticore_postgresql_triggers.sql'),'utf8');
+  const definition=migration.match(/CREATE OR REPLACE FUNCTION public\.rticore_fin_role_review_fn\(\)[\s\S]*?END \$guard\$;/)?.[0];
+  assert.ok(definition);
+  assert.ok(generated.includes(definition),'generated trigger must retain native 0056 guard');
+  await pg.exec(fs.readFileSync(path.join(root,'tests/native-finance-role-review-acceptance.sql'),'utf8'));
+});
+
 test('every SQLite trigger exists in PostgreSQL',async()=>{
   const names=generator.sqliteTriggers().map(t=>t.name).sort();
   const pgNames=(await pg.query("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal")).rows.map(r=>r.tgname).sort();
