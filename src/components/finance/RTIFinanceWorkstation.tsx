@@ -1,5 +1,6 @@
 'use client';
 
+import { FinanceExchangeRates } from './FinanceExchangeRates';
 import { CamsFinanceInbox } from './CamsFinanceInbox';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -784,7 +785,8 @@ export function RTIFinanceWorkstation({ initialMenu = 'F01' }: RTIFinanceWorksta
             </div>
           )}
 
-          {registers.map(register => (
+          {activeMenu==='F02'&&<FinanceExchangeRates key={selectedEntity} rows={data.fxRates||[]} identity={identity} busy={busy||loading} execute={executeFinanceAction}/>}
+          {registers.filter(register=>register.key!=='fxRates').map(register => (
             <div key={register.key} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <h3 className="text-base font-extrabold text-slate-900">{currentMenuDef.id} · {register.key}</h3>
               <p className="mb-3 text-xs text-slate-500">Register dari API sesuai hak akses. Filter periode berlaku sesuai dataset server; daftar ini bukan laporan audit lengkap.</p>
