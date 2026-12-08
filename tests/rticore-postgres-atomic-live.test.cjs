@@ -73,10 +73,10 @@ test('actual PostgreSQL: authenticated entity scope, denied scope, atomic rollba
   await pool.query("UPDATE rticore_iam_sessions SET last_seen=now()");
   await pool.query("UPDATE rticore_members SET active=0");
   await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_DENIED/);
-  for(const key of ['rticore.tenant_id','rticore.legal_entity_id','rticore.report_owner_email']){
+  for(const key of ['rticore.tenant_id','rticore.legal_entity_id','rticore.report_owner_email','rticore.cams_source_tenant_id']){
    await pool.query("SELECT set_config($1,'contaminated',false)",[key]);
    await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[probe]),/ENTITY_SCOPE_POOL_CONTAMINATED/);
-   assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner")).rows,[{tenant:null,entity:null,owner:null}]);
+   assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner,nullif(current_setting('rticore.cams_source_tenant_id',true),'') AS source")).rows,[{tenant:null,entity:null,owner:null,source:null}]);
   }
  }finally{await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();}
 });
@@ -107,7 +107,7 @@ test('atomic and personal report batches discard uncertain connections without r
    const pool={connect:async()=>({query:async sql=>{
     calls.push(sql);
     if(sql.startsWith('BEGIN')&&fault==='begin')throw Error('begin interrupted');
-    if(sql.includes('nullif(current_setting('))return {rows:[{tenant:null,entity:null,owner:null}]};
+    if(sql.includes('nullif(current_setting('))return {rows:[{tenant:null,entity:null,owner:null,source:null}]};
     if(sql.includes('FROM rticore_iam_sessions'))return {rows:[{email:scope.email,role:scope.assignedRole}]};
     if((sql==='SELECT 42 AS fixture'||sql.startsWith('SELECT * FROM rticore_report_definitions'))&&['work','rollback'].includes(fault))throw Error('work rejected');
     if(sql==='COMMIT'&&fault==='commit')throw Error('commit interrupted');
@@ -148,7 +148,7 @@ test('actual PostgreSQL: personal report authorization, version conflict, audit 
   const save={kind:'save',id:'report-fixture',title:'Original',definition:'{}',version:0,auditSnapshot:'created'};
   const list=()=>executePersonalReport(pool,scope,{kind:'list'});
   const auditCount=async()=>(await pool.query('SELECT count(*)::int AS n FROM rticore_operations_events')).rows[0].n;
-  const reset=async()=>assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity,nullif(current_setting('rticore.report_owner_email',true),'') AS owner")).rows,[{tenant:null,entity:null,owner:null}]);
+  const reset=async()=>assert.deepEqual((await pool.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity,nullif(current_setting('rticore.report_owner_email',true),'') AS owner,nullif(current_setting('rticore.cams_source_tenant_id',true),'') AS source")).rows,[{tenant:null,entity:null,owner:null,source:null}]);
   await assert.rejects(executePersonalReport(pool,scope,{...save,auditSnapshot:'reject-fixture'}),e=>e.code==='23514');
   assert.equal((await list()).rows.length,0);assert.equal(await auditCount(),0);await reset();
   await executePersonalReport(pool,scope,save);
@@ -163,7 +163,7 @@ test('actual PostgreSQL: personal report authorization, version conflict, audit 
   for(const override of [{email:'other@example.invalid'},{assignedRole:'sales'},{sessionToken:randomBytes(32).toString('base64url')}])await assert.rejects(executePersonalReport(pool,{...scope,...override},{kind:'list'}),/REPORT_SCOPE_DENIED/);
   assert.deepEqual((await list()).rows.map(x=>[x.title,x.version]),[['Updated',2]]);
   assert.equal(await auditCount(),2);await reset();
-  for(const key of ['rticore.tenant_id','rticore.legal_entity_id','rticore.report_owner_email']){
+  for(const key of ['rticore.tenant_id','rticore.legal_entity_id','rticore.report_owner_email','rticore.cams_source_tenant_id']){
    await pool.query("SELECT set_config($1,'contaminated',false)",[key]);
    await assert.rejects(list(),/REPORT_SCOPE_POOL_CONTAMINATED/);
    await reset();

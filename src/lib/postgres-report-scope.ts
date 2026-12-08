@@ -12,8 +12,8 @@ export async function executePersonalReport(pool:{connect():Promise<BatchClient>
  try{
   await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
   phase='work';
-  const prior=await client.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner");
-  if(prior.rows.length!==1||prior.rows[0].tenant!==null||prior.rows[0].entity!==null||prior.rows[0].owner!==null){discard=Error('Unexpected pooled report scope');throw Error('REPORT_SCOPE_POOL_CONTAMINATED');}
+  const prior=await client.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner, nullif(current_setting('rticore.cams_source_tenant_id',true),'') AS source");
+  if(prior.rows.length!==1||prior.rows[0].tenant!==null||prior.rows[0].entity!==null||prior.rows[0].owner!==null||prior.rows[0].source!==null){discard=Error('Unexpected pooled report scope');throw Error('REPORT_SCOPE_POOL_CONTAMINATED');}
   const auth=await client.query("SELECT m.email,m.role FROM rticore_iam_sessions s JOIN rticore_members m ON m.email=s.email AND m.active=1 JOIN rticore_iam_credentials c ON c.email=m.email AND c.enrolled_at IS NOT NULL AND c.password_hash IS NOT NULL AND length(c.password_hash)>0 AND length(c.totp_cipher)>0 AND c.invite_hash IS NULL AND c.invite_expires IS NULL WHERE s.token_hash=$1 AND s.expires_at>now() AND s.last_seen>now()-interval '30 minutes'",[createHash('sha256').update(scope.sessionToken).digest('hex')]);
   if(auth.rows.length!==1||auth.rows[0].email!==scope.email||auth.rows[0].role!==scope.assignedRole)throw Error('REPORT_SCOPE_DENIED');
   await client.query("SELECT set_config('rticore.tenant_id',$1,true),set_config('rticore.report_owner_email',$2,true)",[scope.tenant,auth.rows[0].email]);
