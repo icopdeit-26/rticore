@@ -19,7 +19,7 @@ test('native entity authorization requires complete enrolled credentials before 
  for(const eligible of [false,true]){
   const calls=[];let released=false;
   const pool={connect:async()=>({query:async(sql,args)=>{calls.push(sql);
-   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null}]};
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null,source:null}]};
    if(sql===entityScopeAuthorizationSQL){assert.equal(args.length,4);return {rows:eligible?[scope.expectedActor]:[]};}
    return {rows:[],rowCount:0};
   },release:()=>{released=true;}})};
@@ -32,11 +32,11 @@ test('native entity authorization requires complete enrolled credentials before 
 test('entity transaction rejects all preexisting pooled scopes before IAM or business SQL',async()=>{
  const {executeAuthorizedEntityBatch}=await import('../src/lib/postgres-entity-scope.ts');
  const scope={sessionToken:'a'.repeat(43),tenant:'t',entity:'a',capability:'resource'};
- for(const field of ['tenant','entity','owner']){
+ for(const field of ['tenant','entity','owner','source']){
   const calls=[];let discarded;
   const pool={connect:async()=>({query:async sql=>{
    calls.push(sql);
-   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null,[field]:'contaminated'}]};
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null,source:null,[field]:'contaminated'}]};
    return {rows:[],rowCount:0};
   },release:error=>{discarded=error;}})};
   await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[{sql:'SELECT 42',args:[]}]),/ENTITY_SCOPE_POOL_CONTAMINATED/);
@@ -54,7 +54,7 @@ test('entity batch discards uncertain BEGIN or COMMIT and failed ROLLBACK, witho
   const pool={connect:async()=>({query:async sql=>{
    calls.push(sql);
    if(sql.startsWith('BEGIN')&&fault==='begin')throw Error('begin interrupted');
-   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null}]};
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null,source:null}]};
    if(sql===entityScopeAuthorizationSQL)return {rows:[scope.expectedActor]};
    if(sql===statement.sql&&['work','rollback'].includes(fault))throw Error('work rejected');
    if(sql==='COMMIT'&&fault==='commit')throw Error('commit interrupted');
