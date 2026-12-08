@@ -52,7 +52,7 @@ test('native personal report scope binds active IAM owner on one connection and 
  const {executePersonalReport}=h.load('src/lib/postgres-report-scope.ts');
  const scope={sessionToken:'a'.repeat(43),tenant, email:users.sales,assignedRole:'sales'};
  const command={kind:'save',id:'qa-scope',title:'Scoped report',definition:'{}',version:1,auditSnapshot:'{}'};
- const simulate=({prior={tenant:null,entity:null,owner:null},auth={email:users.sales,role:'sales'},changed=1,audited=1}={})=>{
+ const simulate=({prior={tenant:null,entity:null,owner:null,source:null},auth={email:users.sales,role:'sales'},changed=1,audited=1}={})=>{
   const calls=[];let released=false,discard;
   const pool={connect:async()=>({query:async(sql,args)=>{calls.push({sql,args});if(sql.includes('current_setting'))return {rows:[prior]};if(sql.includes('rticore_iam_sessions'))return {rows:auth?[auth]:[]};if(sql.startsWith('UPDATE rticore_report_definitions'))return {rows:[],rowCount:changed};if(sql.startsWith('INSERT INTO rticore_operations_events'))return {rows:[],rowCount:audited};if(sql.startsWith('SELECT * FROM rticore_report_definitions'))return {rows:[{id:'qa-scope'}],rowCount:1};return {rows:[]};},release:error=>{released=true;discard=error;}})};
   return {pool,calls,released:()=>released,discard:()=>discard};
@@ -60,7 +60,7 @@ test('native personal report scope binds active IAM owner on one connection and 
  const good=simulate();await executePersonalReport(good.pool,scope,command);
  assert.equal(good.calls[0].sql,'BEGIN ISOLATION LEVEL SERIALIZABLE');assert.deepEqual(good.calls.find(c=>c.sql.includes('set_config')).args,[tenant,users.sales]);assert.match(good.calls.find(c=>c.sql.startsWith('UPDATE')).sql,/tenant_id=\$5 AND owner_email=\$6 AND version=\$7/);assert.equal(good.calls.at(-1).sql,'COMMIT');assert.ok(good.released());
  const list=simulate();assert.equal((await executePersonalReport(list.pool,scope,{kind:'list'})).rows.length,1);
- for(const [opts,reason] of [[{auth:null},/REPORT_SCOPE_DENIED/],[{auth:{email:users.other,role:'sales'}},/REPORT_SCOPE_DENIED/],[{auth:{email:users.sales,role:'viewer'}},/REPORT_SCOPE_DENIED/],[{prior:{tenant:null,entity:null,owner:'other'}},/REPORT_SCOPE_POOL_CONTAMINATED/],[{changed:0},/REPORT_WRITE_CONFLICT/],[{audited:0},/REPORT_AUDIT_CONFLICT/]]){
+ for(const [opts,reason] of [[{auth:null},/REPORT_SCOPE_DENIED/],[{auth:{email:users.other,role:'sales'}},/REPORT_SCOPE_DENIED/],[{auth:{email:users.sales,role:'viewer'}},/REPORT_SCOPE_DENIED/],[{prior:{tenant:null,entity:null,owner:'other',source:null}},/REPORT_SCOPE_POOL_CONTAMINATED/],[{prior:{tenant:null,entity:null,owner:null,source:'other'}},/REPORT_SCOPE_POOL_CONTAMINATED/],[{changed:0},/REPORT_WRITE_CONFLICT/],[{audited:0},/REPORT_AUDIT_CONFLICT/]]){
   const f=simulate(opts);await assert.rejects(executePersonalReport(f.pool,scope,command),reason);assert.equal(f.calls.at(-1).sql,'ROLLBACK');assert.ok(f.released());if(opts.changed===0)assert.ok(!f.calls.some(c=>c.sql.startsWith('INSERT INTO rticore_operations_events')));if(opts.prior)assert.ok(f.discard());
  }
 }finally{h.close();}});
