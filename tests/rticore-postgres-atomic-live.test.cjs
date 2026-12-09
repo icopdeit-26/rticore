@@ -170,3 +170,23 @@ test('actual PostgreSQL: personal report authorization, version conflict, audit 
   }
  }finally{await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();}
 });
+
+// Generic batch must never consume a connection with a persistent business scope.
+test('actual PostgreSQL: generic atomic batch rejects contaminated shared scope without executing work',async()=>{
+ assert.equal(process.env.CI,'true');
+ const url=process.env.RTICORE_ATOMIC_TEST_URL;
+ assert.equal(url,'postgresql://rticore_ci:rticore_ci_only@127.0.0.1:5432/rticore_atomic_ci');
+ const {executeAtomicBatch}=await import('../src/lib/postgres-atomic-batch.ts');
+ const pool=new Pool({connectionString:url,max:1});
+ const keys=['rticore.tenant_id','rticore.legal_entity_id','rticore.report_owner_email','rticore.cams_source_tenant_id'];
+ try{
+  for(const key of keys){
+   await pool.query("SELECT set_config($1,'synthetic-contamination',false)",[key]);
+   await assert.rejects(executeAtomicBatch(pool,[{sql:'SELECT 1/0',args:[]}]),/ATOMIC_SCOPE_POOL_CONTAMINATED/);
+   const clean=await pool.query("SELECT nullif(current_setting($1,true),'') AS scope",[key]);
+   assert.equal(clean.rows[0].scope,null);
+   const valid=await executeAtomicBatch(pool,[{sql:'SELECT 42 AS n',args:[]}]);
+   assert.equal(valid[0].rows[0].n,42);
+  }
+ }finally{await pool.end();}
+});
