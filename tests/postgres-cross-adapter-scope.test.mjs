@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {executeAuthorizedEntityBatch} from '../src/lib/postgres-entity-scope.ts';
 import {executePersonalReport} from '../src/lib/postgres-report-scope.ts';
+import {executeAtomicBatch} from '../src/lib/postgres-atomic-batch.ts';
 const token='a'.repeat(43);
 const clean={tenant:null,entity:null,owner:null,source:null};
 const actor={email:'synthetic@example.invalid',role:'finance'};
 const adapters=[
+ ['atomic',(pool)=>executeAtomicBatch(pool,[{sql:'SELECT 1',args:[]}]),/ATOMIC_SCOPE_POOL_CONTAMINATED/],
  ['entity',(pool)=>executeAuthorizedEntityBatch(pool,{sessionToken:token,tenant:'defendit360',entity:'synthetic-entity',capability:'synthetic-capability',expectedActor:actor},[{sql:'SELECT 1',args:[]}]),/ENTITY_SCOPE_POOL_CONTAMINATED/],
  ['report',(pool)=>executePersonalReport(pool,{sessionToken:token,tenant:'defendit360',email:actor.email,assignedRole:actor.role},{kind:'list'}),/REPORT_SCOPE_POOL_CONTAMINATED/],
 ];
