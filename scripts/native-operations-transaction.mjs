@@ -11,8 +11,8 @@ export function createMaintenanceScope(db,args){
   try{const begin=await db.query('BEGIN');if(begin.command!=='BEGIN')throw Error('Maintenance begin not confirmed');}catch{throw stop();}
   let phase='setup';
   try{
-   const prior=(await db.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity,nullif(current_setting('rticore.report_owner_email',true),'') AS owner")).rows;
-   if(prior.length!==1||prior[0].tenant!==null||prior[0].entity!==null||prior[0].owner!==null)throw Error('Maintenance scope contaminated');
+   const prior=(await db.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant,nullif(current_setting('rticore.legal_entity_id',true),'') AS entity,nullif(current_setting('rticore.report_owner_email',true),'') AS owner,nullif(current_setting('rticore.cams_source_tenant_id',true),'') AS source")).rows;
+   if(prior.length!==1||prior[0].tenant!==null||prior[0].entity!==null||prior[0].owner!==null||prior[0].source!==null)throw Error('Maintenance scope contaminated');
    await db.query("SELECT set_config('rticore.tenant_id',$1,true),set_config('rticore.legal_entity_id',$2,true)",args.slice(0,2));
    const auth=(await db.query('SELECT rticore_fg_maintenance_actor($1,$2,$3) AS allowed',args)).rows;
    if(auth.length!==1||auth[0].allowed!==true)throw Error('Maintenance authorization denied');
