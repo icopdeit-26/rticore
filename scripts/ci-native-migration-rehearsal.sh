@@ -90,6 +90,8 @@ q -f tests/v262-vendor-bank-read-scope-acceptance.sql
 q -f tests/v263-docking-tenant-scope-acceptance.sql
 # Candidate Document Vault/Library metadata scope; rollback all fixture/policy DDL.
 q -f tests/v265-document-vault-scope-acceptance.sql
+# Candidate tenant/owner report scope; rollback all fixture and policy DDL.
+q -f tests/v285-personal-report-rls-acceptance.sql
 mkdir -p artifacts/wave09
 fingerprint() {
  local target="$1" table count hash
