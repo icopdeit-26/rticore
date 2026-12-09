@@ -52,12 +52,14 @@ q -c "DELETE FROM rticore_gl_journals WHERE id='p0-rehearsal-bad'"
 q -f "$dir/0054_finance_entity_constraints.sql"
 q -f tests/flexguard-commercial-fixture.sql
 q -f rticore_postgresql_triggers.sql
-# Apply all approved native streams, and replay to detect unsafe DDL changes.
-for pass in 1 2; do
-  while IFS= read -r migration; do
-    q -f "$migration"
-  done <"$tmp/native-paths"
-done
+# First pass: execute every reviewed file via the atomic receipt writer.
+node scripts/ci-native-ledger-full.mjs --apply
+# Independent raw SQL replay retains existing idempotent DDL coverage.
+while IFS= read -r migration; do
+  q -f "$migration"
+done <"$tmp/native-paths"
+# Verify that the complete receipt set is still valid after replay.
+node scripts/ci-native-ledger-full.mjs --verify
 q -f tests/cams-native-draft-acceptance.sql
 q -f tests/cams-independent-review-acceptance.sql
 q -f tests/native-finance-role-review-acceptance.sql
