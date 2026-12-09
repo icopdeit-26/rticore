@@ -74,7 +74,7 @@ test('native scheduler rejects privileged connection before mutation and rolls b
  const errors=(compiled.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error);
  assert.equal(errors.length,0,errors.map(d=>ts.flattenDiagnosticMessageText(d.messageText,' ')).join('\n'));
  const code='(async()=>{\n'+compiled.outputText+'\n})()';
- async function run({privileged=false,expired=false,failedFinish=false,idle=false,contaminated=false,unauthorized=false}={}){
+ async function run({privileged=false,expired=false,failedFinish=false,idle=false,contaminated=false,sourceContaminated=false,unauthorized=false}={}){
   const queries=[],logs=[],transactions=[];let claim=0,closed=false,privilegeChecked=false,tx=null,scoped=false,authorized=false;
   const process={env:{RTICORE_FG_MAINTENANCE_ENABLED:'1',RTICORE_FG_MAINTENANCE_DATABASE_URL:'postgresql://test:fixture@example.invalid/rticore?sslmode=verify-full',RTICORE_FG_MAINTENANCE_EXPECTED_DATABASE:'rticore',RTICORE_FG_MAINTENANCE_TENANT:'tenant-a',RTICORE_FG_MAINTENANCE_ENTITY:'entity-a',RTICORE_FG_MAINTENANCE_ACTOR:'worker@example.invalid',RTICORE_NATIVE_JOB_QUEUE_ENABLED:'1'}};
   class Client{
@@ -84,7 +84,7 @@ test('native scheduler rejects privileged connection before mutation and rolls b
     if(sql==='BEGIN'){assert.equal(tx,null);tx=[];scoped=false;authorized=false;return {rows:[],command:sql};}
     if(sql==='COMMIT'||sql==='ROLLBACK'){assert.ok(tx);transactions.push({queries:tx,outcome:sql});tx=null;scoped=false;authorized=false;return {rows:[],command:sql};}
     if(tx)tx.push(sql);
-    if(sql.includes("nullif(current_setting(")){assert.ok(tx);return {rows:[{tenant:contaminated?'other':null,entity:null,owner:null}]};}
+    if(sql.includes("nullif(current_setting(")){assert.ok(tx);return {rows:[{tenant:contaminated?'other':null,entity:null,owner:null,source:sourceContaminated?'other':null}]};}
     if(sql.includes("set_config(")){assert.ok(tx);assert.deepEqual(Array.from(args),['tenant-a','entity-a']);assert.match(sql,/set_config\('rticore.tenant_id',\$1,true\)/);assert.match(sql,/set_config\('rticore.legal_entity_id',\$2,true\)/);scoped=true;return {rows:[]};}
     if(/rticore_native_jobs|rticore_native_job_claim|rticore_native_job_finish|rticore_fg_retry_due|rticore_fg_expiry_due/.test(sql)){assert.ok(tx&&scoped&&authorized,'business statement requires scoped authorized transaction');}
     if(sql.includes('current_database()'))return {rows:[{db:'rticore',rolsuper:false,rolcreatedb:false,rolcreaterole:false,rolbypassrls:false}]};
@@ -102,7 +102,7 @@ test('native scheduler rejects privileged connection before mutation and rolls b
   return {queries,logs,transactions,closed,privilegeChecked,error,exitCode:process.exitCode};
  }
  const denied=await run({privileged:true});assert.match(String(denied.error),/privilege certification failed/);assert.equal(denied.privilegeChecked,true);assert.equal(denied.closed,true);assert.ok(!denied.queries.some(x=>x.sql.includes('INSERT')));
- for(const opts of [{contaminated:true},{unauthorized:true}]){const blocked=await run(opts);assert.match(String(blocked.error),/Maintenance transaction unavailable or uncertain/);assert.equal(blocked.closed,true);assert.equal(blocked.transactions[0].outcome,'ROLLBACK');assert.ok(!blocked.queries.some(x=>x.sql.includes('INSERT INTO')));}
+ for(const opts of [{contaminated:true},{sourceContaminated:true},{unauthorized:true}]){const blocked=await run(opts);assert.match(String(blocked.error),/Maintenance transaction unavailable or uncertain/);assert.equal(blocked.closed,true);assert.equal(blocked.transactions[0].outcome,'ROLLBACK');assert.ok(!blocked.queries.some(x=>x.sql.includes('INSERT INTO')));}
  const empty=await run({idle:true});assert.equal(empty.error,undefined);assert.equal(empty.exitCode,undefined);assert.equal(empty.closed,true);assert.equal(empty.logs[0].idle,true);assert.equal(empty.logs[0].claimed,0);assert.equal(empty.logs[0].counts.succeeded,0);assert.equal(empty.transactions.length,2);assert.ok(empty.transactions.every(x=>x.outcome==='COMMIT'));assert.ok(!empty.queries.some(x=>x.sql.includes('FOR UPDATE')));
  const valid=await run();assert.equal(valid.error,undefined);assert.equal(valid.exitCode,undefined);assert.equal(valid.logs[0].outcomes[0],'succeeded');assert.equal(valid.logs[0].event,'native_operations_cycle');assert.equal(valid.logs[0].claimed,1);assert.equal(valid.logs[0].counts.succeeded,1);assert.equal(valid.logs[0].idle,false);assert.equal(valid.logs[0].automatic_posting,false);assert.ok(valid.queries.some(x=>x.sql==='COMMIT'));
  for(const failedFinish of [false,true]){
