@@ -57,3 +57,67 @@ jobs:
             artifacts/wave09/native-migration-manifest.json
             artifacts/wave09/full-native-ledger-evidence.json
           retention-days: 14
+
+  native-gl-pg18:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: cams_docking_ci
+          POSTGRES_USER: cams_ci
+          POSTGRES_PASSWORD: isolated-ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U cams_ci -d cams_docking_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: cams_ci
+      PGPASSWORD: isolated-ci-only
+      PGDATABASE: cams_docking_ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Verify actual PostgreSQL 18 disposable server
+        run: |
+          [[ "$(psql -X -At -v ON_ERROR_STOP=1 -c "SELECT current_setting('server_version_num')::int / 10000")" == 18 ]]
+      - name: Fresh ordered native ledger acceptance
+        run: node scripts/ci-full-native-ledger-replay.mjs
+      - name: Prepare independent synthetic RLS acceptance database
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f rticore_postgresql_schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f deployment/hostinger/migrations/0053_finance_vendor_bank_entity_scope.sql
+          psql -X -v ON_ERROR_STOP=1 -f deployment/hostinger/migrations/0054_finance_entity_constraints.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/flexguard-commercial-fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f rticore_postgresql_triggers.sql
+          node scripts/ci-native-ledger-full.mjs --apply
+      - name: Candidate RLS and CAMS authorization on actual PostgreSQL 18
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f tests/cams-native-draft-acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/cams-independent-review-acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/native-finance-role-review-acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/cams-inbox-rls-acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/v260-ar-parent-scope-acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/v262-vendor-bank-read-scope-acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/v263-docking-tenant-scope-acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/v265-document-vault-scope-acceptance.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/v285-personal-report-rls-acceptance.sql
+          node scripts/ci-native-ledger-full.mjs --verify
+      - name: Retain PostgreSQL 18 disposable ledger evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wave09-pg18-native-ledger-evidence
+          path: |
+            artifacts/wave09/full-native-ledger-evidence.json
+            artifacts/wave09/native-ledger-receipts.json
+          retention-days: 14
