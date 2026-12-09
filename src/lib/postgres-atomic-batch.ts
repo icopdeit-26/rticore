@@ -7,6 +7,11 @@ export async function executeAtomicBatch(pool:{connect():Promise<BatchClient>},s
   try{
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
     phase='work';
+    const prior=await client.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner, nullif(current_setting('rticore.cams_source_tenant_id',true),'') AS source");
+    if(prior.rows.length!==1||!['tenant','entity','owner','source'].every(k=>prior.rows[0][k]===null)){
+      discard=new Error('Unexpected pooled atomic scope');
+      throw Error('ATOMIC_SCOPE_POOL_CONTAMINATED');
+    }
     const results:BatchResult[]=[];
     let changes = 0;
     for(const statement of statements){
