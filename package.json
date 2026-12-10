@@ -82,7 +82,10 @@
     "verify:native-release": "node scripts/native-release-certification.mjs",
     "test:native-release": "node --test tests/native-release-certification.test.mjs",
     "postal:native:validate": "node scripts/import-postal-native.mjs",
-    "postal:native:import-staging": "node scripts/import-postal-native.mjs --apply-staging"
+    "postal:native:import-staging": "node scripts/import-postal-native.mjs --apply-staging",
+    "hostinger:cutover:check": "node scripts/hostinger-cutover-readiness.mjs",
+    "hostinger:cutover:plan": "node scripts/native-production-cutover-ledger.mjs --plan",
+    "test:hostinger-cutover": "node --test tests/native-cutover-reconciliation.test.mjs tests/native-production-cutover-ledger.test.mjs tests/hostinger-cutover-readiness.test.mjs tests/rls-residual-disposition.test.mjs tests/native-production-upgrade-rehearsal.test.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15",

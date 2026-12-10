@@ -19,7 +19,7 @@ const OUT=path.join(root,'rticore_postgresql_triggers.sql');
 export function sqliteTriggers(){
   const db=new DatabaseSync(':memory:');
   for(const f of fs.readdirSync(path.join(root,'migrations')).filter(f=>f.endsWith('.sql')).sort())
-    db.exec(fs.readFileSync(path.join(root,'migrations',f),'utf8'));
+    db.exec(fs.readFileSync(path.join(root,'migrations',f),'utf8').replace(/\r\n/g,'\n'));
   const rows=db.prepare("SELECT name,tbl_name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name").all();
   db.close();
   return rows.map(r=>({name:r.name,table:r.tbl_name,sql:r.sql}));

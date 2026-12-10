@@ -1,0 +1,1055 @@
+{
+  "schema_version": 1,
+  "purpose": "Complete reviewed RLS disposition matrix for all 82 residual scoped tables observed in v259; audit baseline only, never claims production RLS activation.",
+  "source_evidence": "docs/evidence/v259-rls-residual-dependencies-20261206.json",
+  "production_rls_enabled": false,
+  "total_scoped_tables_in_rehearsal": 190,
+  "already_force_rls_in_rehearsal": 108,
+  "residual_tables_classified": 82,
+  "tables": [
+    {
+      "table_name": "rticore_actual_costs",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_opportunities",
+        "rticore_actual_costs"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_opportunities, rticore_actual_costs; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_audit_log",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_billing_payments",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_billing_payments",
+        "rticore_billing_invoices"
+      ],
+      "acceptance_fixture": "tests/v260-ar-parent-scope-acceptance.sql",
+      "rationale": "AR payment read/write scoped through parent rticore_billing_invoices -> rticore_erp_project_scopes approved legal_entity_id."
+    },
+    {
+      "table_name": "rticore_boq",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_cams_finance_inbox",
+      "scope_columns": [
+        "legal_entity_id",
+        "source_tenant_id"
+      ],
+      "policy_class": "cams_source_entity",
+      "runtime_adapter": "executeCamsScopedTransaction",
+      "parent_tables": [],
+      "acceptance_fixture": "tests/cams-inbox-rls-acceptance.sql",
+      "rationale": "CAMS finance inbox enforces tenant_id + cams_source_tenant_id + legal_entity_id inside dedicated CAMS scoped transaction."
+    },
+    {
+      "table_name": "rticore_customer_records",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_accounts",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_accounts, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_customer_relations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_accounts"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_accounts; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_delivery_projects",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_sales_releases",
+        "rticore_sales_accounts",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Delivery projects map to approved legal entities via rticore_erp_project_scopes and tenant_id."
+    },
+    {
+      "table_name": "rticore_document_access_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "document_vault_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": "tests/v265-document-vault-scope-acceptance.sql",
+      "rationale": "Document access audit events are append-only within tenant_id and verified vault object scope."
+    },
+    {
+      "table_name": "rticore_document_governance",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "document_vault_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_document_vault"
+      ],
+      "acceptance_fixture": "tests/v265-document-vault-scope-acceptance.sql",
+      "rationale": "Document governance records inherit parent rticore_document_vault tenant and release isolation."
+    },
+    {
+      "table_name": "rticore_document_library",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "document_vault_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Document library entries bind to rticore_sales_opportunities and require tenant_id + opportunity visibility checks."
+    },
+    {
+      "table_name": "rticore_document_vault",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "document_vault_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_releases",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": "tests/v265-document-vault-scope-acceptance.sql",
+      "rationale": "Document vault objects require tenant_id and opportunity/release project-scope isolation."
+    },
+    {
+      "table_name": "rticore_erp_access_change_requests",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_erp_capability_grants"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Access change requests reference rticore_erp_capability_grants and inherit legal-entity grant governance."
+    },
+    {
+      "table_name": "rticore_erp_access_changes",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_erp_capability_grants",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_members",
+        "rticore_erp_org_units"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "ERP capability grants bind members to legal-entity org units; policy must join rticore_erp_org_units entity scope."
+    },
+    {
+      "table_name": "rticore_erp_hr_employee_profiles",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_members"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_members; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_erp_hr_leave_requests",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_erp_hr_employee_profiles"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_erp_hr_employee_profiles; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_erp_org_units",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_erp_org_units"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_erp_org_units; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_erp_role_matrix",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_erp_role_policy_changes",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_erp_security_connectors",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_delivery_projects"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Security connectors bind to rticore_delivery_projects and inherit approved project legal_entity_id scope."
+    },
+    {
+      "table_name": "rticore_erp_security_ingestion_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_erp_security_connectors",
+        "rticore_cyber_cases"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Security ingestion events bind to rticore_erp_security_connectors and rticore_cyber_cases within entity-scoped projects."
+    },
+    {
+      "table_name": "rticore_erp_staff_org",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_members",
+        "rticore_erp_org_units"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Staff-to-org affiliations reference rticore_erp_org_units; policy must restrict reads/writes to authorized entity scope."
+    },
+    {
+      "table_name": "rticore_feasibility_costs",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_opportunities",
+        "rticore_vendor_offers"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_opportunities, rticore_vendor_offers; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_feasibility_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_finance_ar_invoice_lines",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_billing_invoices"
+      ],
+      "acceptance_fixture": "tests/v260-ar-parent-scope-acceptance.sql",
+      "rationale": "AR invoice lines scoped through parent rticore_billing_invoices -> rticore_erp_project_scopes approved legal_entity_id."
+    },
+    {
+      "table_name": "rticore_finance_ar_payment_allocations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_billing_invoices",
+        "rticore_billing_payments"
+      ],
+      "acceptance_fixture": "tests/v260-ar-parent-scope-acceptance.sql",
+      "rationale": "AR payment allocations scoped through parent invoice and payment within approved legal_entity_id."
+    },
+    {
+      "table_name": "rticore_finance_docking_connections",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": "tests/v263-docking-tenant-scope-acceptance.sql",
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_finance_exchange_rates",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_finance_intercompany_eliminations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_erp_org_units"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Intercompany eliminations join rticore_erp_org_units and require explicit entity-scoped consolidation authorization."
+    },
+    {
+      "table_name": "rticore_finance_vendor_bank_accounts",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_vendors"
+      ],
+      "acceptance_fixture": "tests/v262-vendor-bank-read-scope-acceptance.sql",
+      "rationale": "Vendor bank details scoped by tenant_id and reviewed legal-entity vendor bank authorization."
+    },
+    {
+      "table_name": "rticore_flexguard_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_billing_invoices",
+        "rticore_sales_opportunities",
+        "rticore_flexguard_events",
+        "rticore_flexguard_wallets"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Legacy FlexGuard events bind to wallets, invoices, and opportunities; isolate via tenant_id and parent wallet/project scope."
+    },
+    {
+      "table_name": "rticore_flexguard_wallets",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_service_contracts",
+        "rticore_sales_accounts"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Legacy FlexGuard wallets bind to rticore_service_contracts and accounts; isolate by tenant_id and contract entity."
+    },
+    {
+      "table_name": "rticore_hr_employees",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_members"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_members; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_hr_leave_requests",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_hr_employees",
+        "rticore_hr_leave_policies"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_hr_employees, rticore_hr_leave_policies; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_hr_skills",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_hr_employees"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_hr_employees; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_lead_disqualifications",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_lead_intelligence_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_lead_nurture_plans",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_lead_sla_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_marketing_activities",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_marketing_campaigns",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_marketing_lead_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_marketing_leads",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_campaigns"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_campaigns; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_number_reservations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_operations_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_opportunity_emails",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_releases",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_releases, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_opportunity_relations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_partner_records",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_vendor_offers",
+        "rticore_sales_opportunities",
+        "rticore_vendors"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_vendor_offers, rticore_sales_opportunities, rticore_vendors; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_procurement_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_report_definitions",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "personal_report_owner",
+      "runtime_adapter": "executePersonalReport",
+      "parent_tables": [],
+      "acceptance_fixture": "tests/v285-personal-report-rls-acceptance.sql",
+      "rationale": "Personal report definitions enforce tenant_id and report_owner_email isolation via executePersonalReport."
+    },
+    {
+      "table_name": "rticore_resource_people",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_accounts",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_activities",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_activity_alerts",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads",
+        "rticore_sales_activity_tasks"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads, rticore_sales_activity_tasks; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_activity_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_activity_tasks"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_activity_tasks; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_activity_policy",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_activity_tasks",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_ai_audit",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_audit",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_award_documents",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_releases",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_releases, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_documents",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_forecast_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_lead_links",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads",
+        "rticore_sales_accounts",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads, rticore_sales_accounts, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_lead_sla",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_marketing_leads"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_marketing_leads; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_negotiations",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_opportunity_emails",
+        "rticore_sales_releases",
+        "rticore_sales_submissions",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_opportunity_emails, rticore_sales_releases, rticore_sales_submissions, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_opportunities",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_accounts"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_accounts; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_po_check_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_po_checks",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_award_documents",
+        "rticore_sales_releases"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_award_documents, rticore_sales_releases; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_releases",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_boq",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_boq, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_revenue",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_releases",
+        "rticore_sales_revenue",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_releases, rticore_sales_revenue, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_submissions",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_boq",
+        "rticore_sales_releases",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_boq, rticore_sales_releases, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_target_events",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_sales_targets"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_sales_targets; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_targets",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_members"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_members; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_sales_team_managers",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_scoping_model_settings",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_scoping_models",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_service_contracts",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "parent_entity_join",
+      "runtime_adapter": "executeAuthorizedEntityBatch",
+      "parent_tables": [
+        "rticore_sales_accounts",
+        "rticore_delivery_projects"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Service contracts bind to rticore_delivery_projects and accounts; isolate via tenant_id and approved project entity scope."
+    },
+    {
+      "table_name": "rticore_setting_versions",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_tender_checklist",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [
+        "rticore_tender_compliance_items",
+        "rticore_sales_opportunities"
+      ],
+      "acceptance_fixture": null,
+      "rationale": "Tenant-scoped operational/CRM table referencing rticore_tender_compliance_items, rticore_sales_opportunities; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_tender_readiness_history",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    },
+    {
+      "table_name": "rticore_vendors",
+      "scope_columns": [
+        "tenant_id"
+      ],
+      "policy_class": "direct_tenant_scoped",
+      "runtime_adapter": "tenant_scoped_transaction_required",
+      "parent_tables": [],
+      "acceptance_fixture": null,
+      "rationale": "Direct tenant-scoped operational, governance, or audit table; enforce strict rticore.tenant_id match under transaction-scoped runtime binding."
+    }
+  ]
+}

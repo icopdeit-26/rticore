@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 const gates=["cams-native-draft-acceptance.yml","operational-finance-outbox-ci.yml","pr1-residual-regression.yml","v6-integration-uat.yml","flexguard-release-evidence-ci.yml","business-hosting-release-contract-ci.yml","native-schema-inventory-ci.yml"];
 test('critical read-only workflows run on main push and support deliberate rerun',()=>{
  for(const file of gates){
-  const source=readFileSync('.github/workflows/'+file,'utf8');
+  const source=readFileSync('.github/workflows/'+file,'utf8').replace(/\r\n/g,'\n');
   const events=source.split(/^permissions:/m)[0];
   const push=events.match(/^  push:\n    branches: \[([^\]]+)\]/m);
   assert.ok(push?.[1].split(',').map(s=>s.trim().replace(/^['"]|['"]$/g,'')).includes('main'),file);

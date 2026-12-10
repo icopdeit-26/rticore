@@ -42,7 +42,7 @@ async function same(sql,expectOk){
 test('generated trigger file is up to date with migrations',()=>{
   const {sql,converted}=generator.generate();
   assert.equal(converted.length,generator.sqliteTriggers().length);
-  assert.equal(fs.readFileSync(path.join(root,'rticore_postgresql_triggers.sql'),'utf8'),sql,
+  assert.equal(fs.readFileSync(path.join(root,'rticore_postgresql_triggers.sql'),'utf8').replace(/\r\n/g,'\n'),sql,
     'Run: npm run pg:triggers');
 });
 

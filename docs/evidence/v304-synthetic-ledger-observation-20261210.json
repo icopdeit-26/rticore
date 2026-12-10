@@ -1,0 +1,358 @@
+{
+  "schema": "rticore-native-ledger-observation-v1",
+  "observed_on": "2026-12-10",
+  "observed_branch_id": "br-billowing-flower-bfs0oix1",
+  "marker": {
+    "branch_id": "br-billowing-flower-bfs0oix1",
+    "scope": "isolated_staging"
+  },
+  "database_major": 16,
+  "scope": "synthetic_rehearsal_read_only_metadata",
+  "production_certified": false,
+  "rows": [
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0053_finance_vendor_bank_entity_scope.sql",
+      "version": 53,
+      "sha256": "80e4a28b43c959a8db6dcffde7eef339992aa896df01c7eb2eb95185b79908a7",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:08.188746+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0054_finance_entity_constraints.sql",
+      "version": 54,
+      "sha256": "1fe8f8c69208ba39d4ca05312540b5986dacac4057bda3262fde0b0a77768481",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:11.104909+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0057_flexguard_native_enterprise.sql",
+      "version": 57,
+      "sha256": "dac4692d939da8c048d5fba95b120e8fd1d55142c9ded353900156e88cff60cf",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:13.971089+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0058_flexguard_finance_receiver.sql",
+      "version": 58,
+      "sha256": "d6babc5948d72b062b2995e8861bd89a869feb3b9eb875f14fc34058b0518042",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:16.822784+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0059_flexguard_wallet_onboarding.sql",
+      "version": 59,
+      "sha256": "e280e527adc0975b03bcdbe2093add49374e34752e6df635bbb8ece0e9d0b0f9",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:19.101009+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0060_flexguard_allocation_and_journal_controls.sql",
+      "version": 60,
+      "sha256": "e27602febec4f199eda6c733770998555cd1a05897b646518e8e67edf0597132",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:22.008069+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0061_flexguard_maintenance_queue.sql",
+      "version": 61,
+      "sha256": "83c51ac7177599f26b21477817aa468908b613119826eeebbbd671417f20b4f7",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:24.272259+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0062_business_iam.sql",
+      "version": 62,
+      "sha256": "403ea3a65b3e6e049e37c8393270c58ee2327db9ebb7c9166c5057f6fc0aae63",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:26.307806+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0063_flexguard_product_terms.sql",
+      "version": 63,
+      "sha256": "eb931b11bd11e2816cca8ca856122f9339096830ba4890fa24abbc8f5e3e956a",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:44.667719+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0064_flexguard_product_commands.sql",
+      "version": 64,
+      "sha256": "3437b26e59b60470d4c205fa7815ed51845f62c43dd607869ee04db060ccee90",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:46.939107+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0065_flexguard_contract_binding.sql",
+      "version": 65,
+      "sha256": "37812cad76911fc5619f9c6955e564dec026b5359fcf7a5fb69d8be0c46eceb0",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:49.113995+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0066_flexguard_psa_bridge.sql",
+      "version": 66,
+      "sha256": "d5b5d7de63768895febf989c8d92e4cec7f1f112f592689b4699280cd4c61d04",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:51.712331+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0067_enterprise_service_catalog.sql",
+      "version": 67,
+      "sha256": "95955e13558501929f22dca1618d4c7416237a96dc6551ce1a5dea866285f53c",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:54.367317+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0068_catalog_pricing_workflow.sql",
+      "version": 68,
+      "sha256": "7d306cc38b37e0a67f4d80af5db210d460cf53a63c20a680262b4693e559af71",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:57.271662+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0069_catalog_boq_binding.sql",
+      "version": 69,
+      "sha256": "182f224360c039ebc283515e71a90fe0db63f3d90d1b6c239aafd16134fdc212",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:32:59.993431+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0070_flexguard_historical_review.sql",
+      "version": 70,
+      "sha256": "585236f620d0650c06b8536f795aed88f935409e772c275b8274b9ee1fb11d72",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:02.858481+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0071_native_ai_request_budget.sql",
+      "version": 71,
+      "sha256": "2d4697799ce59c9087cf2f587c860e5061a066d66328efe5e2885fcabdab8690",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:25.706427+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0072_native_feature_governance.sql",
+      "version": 72,
+      "sha256": "019fedf1fed3bcb61aaf826ab6c0c533f8c948a6e84c19bf46e0f1da1440889a",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:28.250639+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0073_native_operations_queue.sql",
+      "version": 73,
+      "sha256": "446205fda7134c5160f9e79a1722bfd8018bcf68c3fc8b9bba69af0fccb59b86",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:31.080617+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0074_native_job_recovery.sql",
+      "version": 74,
+      "sha256": "5a650c1df457a94c9cef07bd5a0cf3fafdb04ad66e08c739914cc7fba835eb11",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:33.463535+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0075_flexguard_historical_review_guard.sql",
+      "version": 75,
+      "sha256": "adc70b65d67ad5feccd160184908b91c99941c4fb5e3422cf99ff13665f6afde",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:36.251189+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0076_flexguard_acknowledgement_guard.sql",
+      "version": 76,
+      "sha256": "cf2c638a3b3731ff5950b20d3e0b359f35fca79e44a26f865cf0033a970b7ab2",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:38.772036+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0077_native_dfir_custody.sql",
+      "version": 77,
+      "sha256": "eabade6f8a275d98282ee415ecb96f6106a1e0301d8a32b58a8635cf3aa71aad",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:41.221592+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0078_native_soc_sla.sql",
+      "version": 78,
+      "sha256": "1505dc5f245f056c70e7e0d2114592fbddfe8129ec1de97febd89126130ba8be",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:33:44.119187+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0079_native_vapt_engagement.sql",
+      "version": 79,
+      "sha256": "7e40c79c73f2e97b42b0d7fa3db17118cdece64b1af5a4d001631441258e5f1e",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:09.972001+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0080_native_vapt_findings.sql",
+      "version": 80,
+      "sha256": "c15710956b947764674bc2f2391d0031404a6a59cc5da5e13a84e985e236c5fd",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:12.762752+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0081_native_cti_grc_registers.sql",
+      "version": 81,
+      "sha256": "89febe439be9a220496554f8595949c8a8cd049d031c86a72eb4a71b0543f751",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:15.268539+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0082_native_flexguard_service_request.sql",
+      "version": 82,
+      "sha256": "078f290d4fa0e3ea9ee86725de47b43f2ff6692c0ef72a58b242a7ef8b3fa114",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:18.200338+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0083_native_flexguard_portal.sql",
+      "version": 83,
+      "sha256": "5e290db7cd65f13ca7214747f593304c14a31e9a49b91c900e6172222932ea71",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:20.769259+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0084_native_backup_drill.sql",
+      "version": 84,
+      "sha256": "349b5ea13d37a0572f77e6d79ae11a65b5b17010a1fe3c211d2015936a96a43b",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:23.236629+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0085_native_fg_portal_acceptance_binding.sql",
+      "version": 85,
+      "sha256": "2556427695a39f269c033560ca9821bb5e6ed8d22508c996adb0d3d26c4048a8",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:25.925043+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0086_native_technical_team_scope.sql",
+      "version": 86,
+      "sha256": "a0feced7eba9403c64aa126b8042efec4b3881c54db7e823e6c1355aafb70f75",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:28.993112+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0087_native_cti_grc_lifecycle.sql",
+      "version": 87,
+      "sha256": "2f9b1ec84d9b57df1540a5626adeaa3d44b5c2efab7b0be6d0720488e0f015d3",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:47.699497+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0088_flexguard_expiry_recovery_evidence.sql",
+      "version": 88,
+      "sha256": "374910fb24fdcb3682336536d87777ddc069dfde1107a8c2c5bdedaeeef0b50a",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:49.997765+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0089_native_pricing_mandays_emergency.sql",
+      "version": 89,
+      "sha256": "47ea9e0b078c60655b0c3157f03dfee5dad23a29809ccc7dd792eb072287b586",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:52.23637+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0090_native_pricing_fixed_tm.sql",
+      "version": 90,
+      "sha256": "986194edf2f2d1e92118ebd96fef327c93401466af9f0f704a288783c0f8512e",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:54.759971+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0091_native_pricing_recurring.sql",
+      "version": 91,
+      "sha256": "7729e5f82d76347024826ca9bcc4cf721e719dcdb6a2456126a158bdfc7a8fb3",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:34:57.496283+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0092_native_pricing_tier_volume.sql",
+      "version": 92,
+      "sha256": "3f67c118bd29ee710587c1ec2281e3806e4e82a703e586ef392d7f759f47f758",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:35:00.220832+00"
+    },
+    {
+      "stream": "deployment/hostinger/migrations",
+      "path": "deployment/hostinger/migrations/0093_native_pricing_bundle_value.sql",
+      "version": 93,
+      "sha256": "87ecae3930597d2f673e538e54c01017c45a860a6a419a1bc7b9c1b2d2d59cf7",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:35:03.115696+00"
+    },
+    {
+      "stream": "sql/native-postgres",
+      "path": "sql/native-postgres/0053_cams_finance_inbox.sql",
+      "version": 53,
+      "sha256": "168d21cd907e90ec2d6f2b8ac140d30249a3c162593388fdf0e2a3aded9693f7",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:35:20.947878+00"
+    },
+    {
+      "stream": "sql/native-postgres",
+      "path": "sql/native-postgres/0054_cams_draft.sql",
+      "version": 54,
+      "sha256": "7f0183f74e6bd38ece1caf9a9c25c0914cbd6434100daa5a6c4d89bfb4381f94",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:35:23.476001+00"
+    },
+    {
+      "stream": "sql/native-postgres",
+      "path": "sql/native-postgres/0055_cams_independent_review.sql",
+      "version": 55,
+      "sha256": "4ccbf1ce41651958e71701cccb7bc6d4daa850d25f61b496239dfadb5aa78e52",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:35:25.691866+00"
+    },
+    {
+      "stream": "sql/native-postgres",
+      "path": "sql/native-postgres/0056_finance_role_review_immutability.sql",
+      "version": 56,
+      "sha256": "9c96dae7aec471c2362ee55b59003537ef5e00c211f7094cf09130a4f5f0afba",
+      "source_sha": "117130fd790ad5fd6ca723d6d93fdd24b7b8e556",
+      "applied_at": "2026-12-09 04:35:29.568675+00"
+    }
+  ]
+}
