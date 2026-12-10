@@ -86,6 +86,20 @@ test('isolated PostgreSQL enrollment, concurrent TOTP replay, session revocation
  assert.ok(await admin.adminIamMutation(db,adminReq,email,target,'cancel'));
  assert.equal(await iam.enrollmentDetails(db,renewed.token),null);
  assert.equal(await admin.adminIamStepUp(db,email,'incorrect password 123','000000'),false);
+ // Freeze application time only; the production database still enforces the atomic replay check and rate limit.
+ const originalNow=Date.now;
+ try{
+  Date.now=()=>newStep*30000+1000;
+  assert.equal(await admin.adminIamStepUpResult(db,email,nextPassword,crypto.totpCode(nextSeed,newStep)),'stale_otp_or_credentials');
+  Date.now=()=>(newStep+1)*30000+1000;
+  const fresh=crypto.totpCode(nextSeed,newStep+1);
+  const results=await Promise.all([admin.adminIamStepUpResult(db,email,nextPassword,fresh),admin.adminIamStepUpResult(db,email,nextPassword,fresh)]);
+  assert.deepEqual(results.sort(),['stale_otp_or_credentials','verified']);
+  const validCodes=new Set([newStep,newStep+1,newStep+2].map(s=>crypto.totpCode(nextSeed,s)));
+  const invalid=['000000','000001','000002','000003'].find(s=>!validCodes.has(s));
+  assert.equal(await admin.adminIamStepUpResult(db,email,nextPassword,invalid),'invalid_otp');
+  assert.equal(await admin.adminIamStepUpResult(db,email,nextPassword,fresh),'rate_limited');
+ }finally{Date.now=originalNow;}
  const audit=(await pool.query("SELECT actor_email,summary,action FROM rticore_audit_log ORDER BY action")).rows;
  assert.equal(audit.length,3);assert.ok(audit.every(x=>x.actor_email===email&&x.summary===target));
  }finally{delete process.env.RTICORE_IAM_ENCRYPTION_KEY;await pool?.end();await root.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await root.end();fs.rmSync(dir,{recursive:true,force:true});}
@@ -122,7 +136,7 @@ test('optional email invitation adapter is disabled by default and distinguishes
   assert.equal(await deliverInvitation(cfg,'recipient@example.invalid',token,async()=>new Response('',{status:403})),'unconfirmed');
   assert.equal(await deliverInvitation(cfg,'recipient@example.invalid',token,async()=>{throw Error('synthetic network error');}),'unconfirmed');
   const route=fs.readFileSync('src/app/api/boq/iam/route.ts','utf8');
-  assert.ok(route.indexOf('adminIamStepUp(i.db')<route.indexOf('mail.deliverInvitation'));
+  assert.ok(route.indexOf('adminIamStepUpResult(i.db')<route.indexOf('mail.deliverInvitation'));
   assert.ok(route.indexOf('adminIamMutation(i.db')<route.indexOf('mail.deliverInvitation'));
   assert.match(route,/p\.recipient_confirmed!==true/);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}

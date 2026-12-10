@@ -3,7 +3,7 @@ import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {nativeRequestOriginAllowed} from '@/lib/native-session';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {validEmail} from '@/lib/business-iam-crypto';
-import {adminIamActions,adminIamStatus,adminIamStepUp,adminIamMutation,type AdminIamAction} from '@/lib/admin-business-iam';
+import {adminIamActions,adminIamStatus,adminIamStepUpResult,adminIamMutation,type AdminIamAction} from '@/lib/admin-business-iam';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
 const out=(v:unknown,status=200)=>NextResponse.json(v,{status,headers:privateHeaders});
@@ -36,7 +36,11 @@ export async function POST(req:Request){
   const mail=emailDelivery?await import('@/lib/iam-invite-mail'):null;
   const config=mail?.inviteMailConfig();
   if(emailDelivery&&!config)return out({success:false,message:'Pengiriman email undangan belum dikonfigurasi. Pilih metode manual.'},503);
-  if(!await adminIamStepUp(i.db,i.email,p.password,p.otp))return out({success:false,message:'Verifikasi ulang gagal. Gunakan password dan OTP baru.'},403);
+  const verification=await adminIamStepUpResult(i.db,i.email,p.password,p.otp);
+  if(verification==='rate_limited')return out({success:false,code:'IAM_RATE_LIMITED',message:'Batas verifikasi tercapai. Tunggu hingga 15 menit sebelum mencoba lagi.'},429);
+  if(verification==='invalid_credentials')return out({success:false,code:'IAM_INVALID_CREDENTIALS',message:'Verifikasi administrator gagal. Periksa password akun yang sedang login dan format OTP enam digit.'},403);
+  if(verification==='invalid_otp')return out({success:false,code:'IAM_INVALID_OTP',message:'Kode autentikator tidak cocok atau kedaluwarsa. Aktifkan tanggal dan waktu otomatis pada ponsel, lalu gunakan kode RTICORE yang baru.'},403);
+  if(verification!=='verified')return out({success:false,code:'IAM_STALE_OTP',message:'Kode mungkin sudah digunakan saat login atau konfirmasi sebelumnya, atau kredensial berubah. Tunggu kode baru (30 detik) dan coba lagi; jika tetap gagal, periksa sesi administrator.'},403);
   const changed=await adminIamMutation(i.db,req,i.email,email,action);
   if(!changed)return out({success:false,message:'Tidak ada perubahan. Periksa status akun dan kebijakan pemulihan administrator.'},409);
   if(mail&&config&&changed.token){
