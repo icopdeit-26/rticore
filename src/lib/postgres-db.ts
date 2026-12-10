@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {validateHostingerConfig} from './hostinger-config';
 import {executeAtomicBatch} from './postgres-atomic-batch';
+import {executeUnscopedQuery} from './postgres-unscoped-query';
 import {executeAuthorizedEntityBatch, type EntityScope} from './postgres-entity-scope';
 import {executePersonalReport,type ReportScope,type ReportCommand} from './postgres-report-scope';
 import fs from 'node:fs';
@@ -100,8 +101,8 @@ async function createExecutor(): Promise<QueryExecutor> {
     const pool = new pgMod.Pool({ connectionString: pgUrl, ...(hostinger ? {ssl: {rejectUnauthorized:true}, connectionTimeoutMillis:10000, max:5} : {}) });
     const exec: QueryExecutor = {
       camsScope: (scope,expected,authorize,work) => executeCamsScopedTransaction(pool,scope,expected,authorize,work),
-      query: (text, params) => pool.query(text, params),
-      exec: (sql) => pool.query(sql),
+      query: (text, params) => hostinger || camsRehearsalRequested ? executeUnscopedQuery(pool,text,params) : pool.query(text,params),
+      exec: (sql) => { if(hostinger || camsRehearsalRequested)throw Error('HOSTED_UNSCOPED_EXEC_DISABLED'); return pool.query(sql); },
       batch: (statements) => executeAtomicBatch(pool,statements),
       entityBatch: (scope,statements) => executeAuthorizedEntityBatch(pool,scope,statements),
       personalReport: (scope,command) => executePersonalReport(pool,scope,command),
