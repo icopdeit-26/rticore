@@ -50,6 +50,10 @@ jobs:
       - run: npm --version
       - run: npm ci --no-audit --no-fund
       - run: npm run test:runtime-compat
+      - name: Generic PostgreSQL connection scope isolation (mock and real PostgreSQL)
+        run: node --experimental-strip-types --test tests/postgres-unscoped-query.test.mjs tests/postgres-unscoped-query-live.test.mjs
+        env:
+          RTICORE_ATOMIC_TEST_URL: postgresql://rticore_ci:rticore_ci_only@127.0.0.1:5432/rticore_atomic_ci
       - run: npm run test:native-iam
       - run: npm run test:native-sales-cron
       - run: node --test tests/finance-p0-action-authorization.test.cjs
