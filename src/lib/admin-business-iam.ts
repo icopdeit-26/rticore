@@ -6,12 +6,19 @@ import {TENANT} from './sales-workflow';
 
 export const adminIamActions=['invite','cancel','sessions','reset'] as const;
 export type AdminIamAction=typeof adminIamActions[number];
-export async function adminIamStepUp(db:D1DB,actor:string,password:unknown,otp:unknown){
- if(!validPassword(password)||typeof otp!=='string'||!/^\d{6}$/.test(otp)||!await rateAllowed(db,'admin-iam',actor))return false;
+export type AdminIamStepUpResult='verified'|'invalid_credentials'|'invalid_otp'|'stale_otp_or_credentials'|'rate_limited';
+export async function adminIamStepUpResult(db:D1DB,actor:string,password:unknown,otp:unknown):Promise<AdminIamStepUpResult>{
+ if(!validPassword(password)||typeof otp!=='string'||!/^\d{6}$/.test(otp))return 'invalid_credentials';
+ if(!await rateAllowed(db,'admin-iam',actor))return 'rate_limited';
  const c=await db.prepare("SELECT c.password_hash,c.totp_cipher FROM rticore_iam_credentials c JOIN rticore_members m ON m.email=c.email WHERE c.email=? AND c.enrolled_at IS NOT NULL AND m.active=1 AND m.role='admin'").bind(actor).first<{password_hash:string;totp_cipher:string}>();
- if(!c||!await verifyPassword(password,c.password_hash))return false;
- const step=totpStep(decryptSeed(c.totp_cipher,actor),otp);if(step===null)return false;
- return !!await db.prepare("UPDATE rticore_iam_credentials SET last_totp_step=? WHERE email=? AND last_totp_step<? AND password_hash=? AND totp_cipher=? AND enrolled_at IS NOT NULL RETURNING email").bind(step,actor,step,c.password_hash,c.totp_cipher).first();
+ if(!c||!await verifyPassword(password,c.password_hash))return 'invalid_credentials';
+ // Only a verified administrator password may receive OTP-specific guidance.
+ const step=totpStep(decryptSeed(c.totp_cipher,actor),otp);if(step===null)return 'invalid_otp';
+ const consumed=await db.prepare("UPDATE rticore_iam_credentials SET last_totp_step=? WHERE email=? AND last_totp_step<? AND password_hash=? AND totp_cipher=? AND enrolled_at IS NOT NULL AND EXISTS(SELECT 1 FROM rticore_members m WHERE m.email=rticore_iam_credentials.email AND m.active=1 AND m.role='admin') RETURNING email").bind(step,actor,step,c.password_hash,c.totp_cipher).first();
+ return consumed?'verified':'stale_otp_or_credentials';
+}
+export async function adminIamStepUp(db:D1DB,actor:string,password:unknown,otp:unknown){
+ return await adminIamStepUpResult(db,actor,password,otp)==='verified';
 }
 export async function adminIamStatus(db:D1DB){
  return (await db.prepare("SELECT m.email,CASE WHEN c.enrolled_at IS NOT NULL THEN 'enrolled' WHEN c.invite_expires>now() THEN 'pending' WHEN c.invite_expires IS NOT NULL THEN 'expired' ELSE 'none' END AS status,CASE WHEN c.enrolled_at IS NULL THEN c.invite_expires::text ELSE NULL END AS expires_at FROM rticore_members m LEFT JOIN rticore_iam_credentials c ON c.email=m.email ORDER BY m.email").all()).results;
