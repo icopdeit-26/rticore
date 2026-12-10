@@ -114,7 +114,7 @@ test('maintenance transactions stop after ambiguous commit or rollback and never
    calls.push(sql);
    if(sql==='BEGIN'&&fault==='begin')throw Error('begin failed');
    if(sql==='BEGIN'&&fault==='begin-tag')return {command:'UNKNOWN'};
-   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:fault==='scope'?'wrong':null,entity:null,owner:null}]};
+   if(sql.includes("nullif(current_setting("))return {rows:[{tenant:fault==='scope'?'wrong':null,entity:null,owner:null,source:null}]};
    if(sql.includes('AS allowed'))return {rows:[{allowed:fault!=='auth'}]};
    if(sql==='COMMIT'&&fault==='commit')throw Error('connection interrupted');
    if(sql==='COMMIT'&&fault==='commit-tag')return {command:'ROLLBACK'};
@@ -136,7 +136,7 @@ test('maintenance failure acknowledgement requires a confirmed rollback and sepa
  const calls=[];let ack=0;
  const db={query:async(sql,args)=>{
   calls.push(sql);
-  if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null}]};
+  if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null,source:null}]};
   if(sql.includes('set_config'))assert.deepEqual(args,['t','e']);
   if(sql.includes('AS allowed')){assert.deepEqual(args,['t','e','actor']);return {rows:[{allowed:true}]};}
   return {command:sql,rows:[]};
@@ -169,4 +169,25 @@ test('exact catalog grant fingerprint includes explicit column ACLs',()=>{
  assert.match(sql,/aclexplode\(col\.attacl\)/);
  assert.match(sql,/col\.attname::text AS column_name/);
  assert.match(sql,/NULL::text AS column_name/);
+});
+
+test('maintenance refuses all four contaminated scopes and incomplete scope shape before authorization',async()=>{
+ const {createMaintenanceScope,runMaintenanceJob,MaintenanceTransactionUncertain}=await import('../scripts/native-operations-transaction.mjs');
+ const clean={tenant:null,entity:null,owner:null,source:null};
+ for(const prior of [...Object.keys(clean).map(key=>({...clean,[key]:'synthetic-scope'})),{tenant:null,entity:null,owner:null}]){
+  const calls=[];let work=0,ack=0;
+  const db={query:async sql=>{
+   calls.push(sql);
+   if(sql.includes('current_setting'))return {rows:[prior]};
+   return {command:sql,rows:[]};
+  }};
+  const scoped=createMaintenanceScope(db,['t','e','actor']);
+  await assert.rejects(runMaintenanceJob(scoped,async()=>{work++;},async()=>{ack++;}),MaintenanceTransactionUncertain);
+  assert.deepEqual([work,ack],[0,0]);
+  assert.equal(calls.length,3);
+  assert.match(calls[1],/rticore\.cams_source_tenant_id/);
+  assert.equal(calls[2],'ROLLBACK');
+  await assert.rejects(scoped(async()=>{work++;}),MaintenanceTransactionUncertain);
+  assert.equal(calls.length,3);
+ }
 });
