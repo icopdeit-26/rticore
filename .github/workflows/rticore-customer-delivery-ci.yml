@@ -23,5 +23,24 @@ jobs:
       - run: npm run build:enterprise
         env:
           NEXT_TELEMETRY_DISABLED: '1'
-      - run: npx playwright install --with-deps chromium
+      - name: Install Chromium without unnecessary package repository refresh
+        run: npx playwright install chromium
+      - name: Verify Chromium actually launches; install missing system dependencies if necessary
+        run: |
+          set -euo pipefail
+          smoke() {
+            node -e 'const {chromium}=require("playwright"); (async()=>{const b=await chromium.launch({headless:true});try{const p=await b.newPage();await p.setContent("<title>rticore-ci</title>");if(await p.title()!=="rticore-ci")throw Error("browser smoke failed");}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});'
+          }
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          if smoke >"$log" 2>&1; then
+            cat "$log"
+          else
+            cat "$log" >&2
+            if ! grep -Eiq 'Host system is missing dependencies|error while loading shared libraries' "$log"; then
+              exit 1
+            fi
+            npx playwright install-deps chromium
+            smoke
+          fi
       - run: node tests/run-service-browser.cjs
