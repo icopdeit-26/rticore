@@ -54,6 +54,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleMenu,
 }) => {
   const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
+  // Prevent a server-rendered trigger from accepting a click before hydration.
+  const [aiTriggerReady,setAiTriggerReady]=useState(false);
+  useEffect(()=>{setAiTriggerReady(true);},[]);
 
   // Chat content is ephemeral: only completed responses are passed as context.
   const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'ai'; text: string; provider?: string }>>([WELCOME_MESSAGE]);
@@ -197,6 +200,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             <EnterpriseCommandPalette key={role||'anonymous'} role={role}/>
             {/* AI Assistant Quick Trigger */}
             <button
+              type="button"
+              disabled={!aiTriggerReady}
+              aria-expanded={aiAssistantOpen}
+              aria-haspopup="dialog"
               onClick={() => setAiAssistantOpen(true)}
               className="flex items-center gap-1.5 rounded-lg bg-amber-800 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-800 transition-all"
               title="Buka AI Business Assistant"

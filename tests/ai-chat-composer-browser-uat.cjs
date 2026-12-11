@@ -14,9 +14,12 @@ async function check(browser, name, viewport, mobile) {
   try {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
     const nav = page.getByRole('navigation', { name: 'Navigasi utama mobile' });
-    await page.getByTitle('Buka AI Business Assistant').click();
+    const trigger = page.getByTitle('Buka AI Business Assistant');
+    // Playwright waits for the hydrated trigger to become enabled before clicking.
+    await trigger.click();
     const dialog = page.getByRole('dialog', { name: 'RTICORE AI Business Assistant' });
     await dialog.waitFor();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true', name + ': hydrated trigger opens the assistant');
     const input = dialog.getByRole('textbox', { name: 'Pesan untuk AI Business Assistant' });
     const send = dialog.getByRole('button', { name: 'Kirim pesan ke AI' });
 

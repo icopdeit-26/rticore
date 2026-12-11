@@ -50,6 +50,24 @@ test('native preflight requires migrations 0074–0076 guards and two enrolled a
   await assert.rejects(checkNativeCompletion(client),/definition mismatch/);
   await client.query('ROLLBACK TO SAVEPOINT pricing_probe');
   assert.equal((await checkNativeCompletion(client)).applied_ledger_verified,false);
+  // 0088 expiry and missing-outbox functions must match reviewed code and metadata.
+  await client.query('SAVEPOINT expiry_probe');
+  const oldExpiry=readFileSync('deployment/hostinger/migrations/0061_flexguard_maintenance_queue.sql','utf8').match(/CREATE OR REPLACE FUNCTION rticore_fg_expiry_due\([\s\S]*?\$fg\$;/);
+  assert.ok(oldExpiry,'superseded expiry definition missing');
+  await client.query(oldExpiry[0]);
+  await assert.rejects(checkNativeCompletion(client),/definition mismatch/);
+  await client.query('ROLLBACK TO SAVEPOINT expiry_probe');
+  await client.query('SAVEPOINT outbox_probe');
+  await client.query('ALTER FUNCTION public.rticore_fg_missing_outbox_candidates(text,text,text) VOLATILE');
+  await assert.rejects(checkNativeCompletion(client),/definition mismatch/);
+  await client.query('ROLLBACK TO SAVEPOINT outbox_probe');
+  // A permissive replacement must fail even if all pricing methods still work.
+  await client.query('SAVEPOINT pricing_constraint_probe');
+  await client.query('ALTER TABLE public.rticore_catalog_pricing_snapshots DROP CONSTRAINT rticore_catalog_pricing_snapshots_pricing_method_check');
+  await client.query("ALTER TABLE public.rticore_catalog_pricing_snapshots ADD CONSTRAINT rticore_catalog_pricing_snapshots_pricing_method_check CHECK (true)");
+  await assert.rejects(checkNativeCompletion(client),/pricing method constraint definition mismatch/);
+  await client.query('ROLLBACK TO SAVEPOINT pricing_constraint_probe');
+  assert.equal((await checkNativeCompletion(client)).applied_ledger_verified,false);
   // Native 0056 cannot be certified merely because the legacy function exists.
   await client.query('SAVEPOINT finance_review_metadata_probe');
   await client.query('ALTER FUNCTION public.rticore_fin_role_review_fn() RESET search_path');

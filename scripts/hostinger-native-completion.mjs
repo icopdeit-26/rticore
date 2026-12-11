@@ -41,6 +41,8 @@ export const NATIVE_REVIEW_DEFINITIONS=[
  ['0076_flexguard_acknowledgement_guard.sql','rticore_fg_independent_posting(text,text,text,text)','sql','i','search_path=pg_catalog'],
  ['0076_flexguard_acknowledgement_guard.sql','rticore_fg_dock(text,text,text,text,text,text,text,text)','plpgsql','v','search_path=public, pg_catalog'],
  ['0076_flexguard_acknowledgement_guard.sql','rticore_fg_event_guard()','plpgsql','v','search_path=public, pg_catalog'],
+ ['0088_flexguard_expiry_recovery_evidence.sql','rticore_fg_expiry_due(text,text,text,integer)','plpgsql','v','search_path=public, pg_catalog'],
+ ['0088_flexguard_expiry_recovery_evidence.sql','rticore_fg_missing_outbox_candidates(text,text,text)','plpgsql','s','search_path=public, pg_catalog'],
  ['0093_native_pricing_bundle_value.sql','rticore_catalog_workflow_command(text,text,text,text,text,jsonb)','plpgsql','v','search_path=public, pg_catalog'],
  ['0056_finance_role_review_immutability.sql','rticore_fin_role_review_fn()','plpgsql','v','search_path=public, pg_catalog','sql/native-postgres']
 ];
@@ -63,6 +65,11 @@ export async function checkNativeCompletion(client){
  if(rows.rows.length!==1||['boq','budget_index','feature_requests','feature_pending_index','jobs','jobs_due_index','job_recovery','recovery_pending_index','recovery_once_index','recovery_guard','feature_guard','journal_guard','workflow_guard'].some(k=>rows.rows[0][k]!==true))throw Error('Native migration object inventory incomplete');
  const financeGuard=await client.query("SELECT EXISTS(SELECT 1 FROM pg_trigger t WHERE t.tgrelid=to_regclass('public.rticore_finance_role_assignments') AND t.tgname='rticore_fin_role_review' AND t.tgfoid=to_regprocedure('public.rticore_fin_role_review_fn()') AND NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND t.tgtype=19 AND t.tgnargs=0 AND t.tgattr::text='' AND t.tgqual IS NULL) AS valid");
  if(financeGuard.rows.length!==1||financeGuard.rows[0].valid!==true)throw Error('Finance role review trigger binding incomplete');
+ // The pricing function and its CHECK constraint must be upgraded together.
+ const methods=['target_margin','cost_plus','mandays_based','emergency_service','fixed_price','time_and_material','subscription','retainer','tiered','volume_discount','bundle','value_based'];
+ const expectedCheck="CHECK ((pricing_method = ANY (ARRAY["+methods.map(m=>"'"+m+"'::text").join(", ")+"])))";
+ const pricingCheck=await client.query("SELECT pg_get_constraintdef(c.oid) AS definition,c.convalidated AS validated,c.connoinherit AS noinherit,c.contype AS kind FROM pg_constraint c WHERE c.conrelid=to_regclass('public.rticore_catalog_pricing_snapshots') AND c.conname='rticore_catalog_pricing_snapshots_pricing_method_check'");
+ if(pricingCheck.rows.length!==1||pricingCheck.rows[0].definition!==expectedCheck||pricingCheck.rows[0].validated!==true||pricingCheck.rows[0].noinherit!==false||pricingCheck.rows[0].kind!=='c')throw Error('Native pricing method constraint definition mismatch');
  const expected=expectedReviewDefinitions();
  const actual=await client.query("SELECT x.signature,p.prosrc AS body,l.lanname AS language,p.prosecdef AS security_definer,p.provolatile AS volatility,p.proconfig AS config FROM unnest($1::text[]) x(signature) LEFT JOIN pg_proc p ON p.oid=to_regprocedure('public.'||x.signature) LEFT JOIN pg_language l ON l.oid=p.prolang",[expected.map(d=>d.signature)]);
  if(actual.rows.length!==expected.length||expected.some(e=>!actual.rows.some(d=>d.signature===e.signature&&typeof d.body==='string'&&normalizeBody(d.body)===e.body&&d.language===e.language&&d.security_definer===false&&d.volatility===e.volatility&&JSON.stringify(d.config)===JSON.stringify(e.config))))throw Error('Native review or pricing migration definition mismatch');
