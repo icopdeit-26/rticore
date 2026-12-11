@@ -8,7 +8,13 @@ test('latest native command preflight is read-only and fails closed on missing i
  const commands=REQUIRED_NATIVE_COMMANDS.map(signature=>({signature,present:true}));
  const objects={boq:true,budget_index:true,feature_requests:true,feature_pending_index:true,jobs:true,jobs_due_index:true,job_recovery:true,recovery_pending_index:true,recovery_once_index:true,recovery_guard:true,feature_guard:true,journal_guard:true,workflow_guard:true};
  const definitions=expectedReviewDefinitions();
- const run=(a,b,d=definitions,guard=[{valid:true}])=>checkNativeCompletion({query:async(sql,args)=>{assert.match(sql,/^SELECT/);return {rows:sql.includes('p.prosrc AS body')?d:sql.includes('AS valid')?guard:args?a:[b]};}});
+ const pricing=[{definition:"CHECK ((pricing_method = ANY (ARRAY['target_margin'::text, 'cost_plus'::text, 'mandays_based'::text, 'emergency_service'::text, 'fixed_price'::text, 'time_and_material'::text, 'subscription'::text, 'retainer'::text, 'tiered'::text, 'volume_discount'::text, 'bundle'::text, 'value_based'::text])))",validated:true,noinherit:false,kind:'c'}];
+ const run=(a,b,d=definitions,guard=[{valid:true}],constraint=pricing)=>checkNativeCompletion({query:async(sql,args)=>{
+  assert.match(sql,/^SELECT/);
+  if(sql.includes('pg_get_constraintdef(c.oid)'))return {rows:constraint};
+  return {rows:sql.includes('p.prosrc AS body')?d:sql.includes('AS valid')?guard:args?a:[b]};
+ }});
+ for(const constraint of [[],[{}],[{...pricing[0],validated:false}],[{...pricing[0],noinherit:true}],[{...pricing[0],kind:'f'}],[{...pricing[0],definition:'CHECK (true)'}],[...pricing,...pricing]])await assert.rejects(run(commands,objects,definitions,[{valid:true}],constraint),/pricing method constraint definition mismatch/);
  assert.equal((await run(commands,objects)).applied_ledger_verified,false);
  for(const guard of [[],[{}],[{valid:false}],[{valid:'true'}],[{valid:true},{valid:true}]]) await assert.rejects(run(commands,objects,definitions,guard),/Finance role review trigger binding incomplete/);
  await assert.rejects(run(commands.slice(1),objects),/command inventory incomplete/);
