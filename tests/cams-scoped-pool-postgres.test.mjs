@@ -38,10 +38,20 @@ test('CAMS physical pool reuse, atomic rollback and contaminated connection disp
   let worked=false;
   await assert.rejects(executeCamsScopedTransaction(pool,scope,scope,async()=>false,async()=>{worked=true;}),/SCOPE_DENIED/);
   assert.equal(worked,false);await clean(base.pid);
+  // A successful callback cannot silently change the authorized scope and commit.
+  for(const key of ['rticore.tenant_id','rticore.legal_entity_id','rticore.cams_source_tenant_id','rticore.report_owner_email']){
+   const original=(await pool.query(probe)).rows[0].pid;
+   await assert.rejects(executeCamsScopedTransaction(pool,scope,scope,authorized,async q=>{
+    await q("SELECT set_config($1,'wrong-scope',true)",[key]);
+   }),/CAMS_SCOPE_CHANGED/);
+   const replacement=(await pool.query(probe)).rows[0].pid;
+   assert.notEqual(replacement,original);await clean(replacement);
+  }
+  const beforeContamination=(await pool.query(probe)).rows[0].pid;
   await pool.query("SELECT set_config('rticore.cams_source_tenant_id','synthetic-contamination',false)");
   await assert.rejects(executeCamsScopedTransaction(pool,scope,scope,authorized,async()=>{worked=true;}),/POOL_CONTAMINATED/);
   assert.equal(worked,false);
-  const fresh=(await pool.query(probe)).rows[0];assert.notEqual(fresh.pid,base.pid);await clean(fresh.pid);
+  const fresh=(await pool.query(probe)).rows[0];assert.notEqual(fresh.pid,beforeContamination);await clean(fresh.pid);
   assert.equal((await pool.query("SELECT to_regclass('pg_temp.v247_atomic_fixture') IS NULL AS absent")).rows[0].absent,true);
  }finally{await pool.end();}
 });
