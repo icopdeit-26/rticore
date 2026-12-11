@@ -18,3 +18,17 @@ test('PostgreSQL generic query rejects every persistent scope and rolls back a s
   }
  }finally{await pool.end();}
 });
+
+test('PostgreSQL refuses multi-statement generic work before execution, including without parameters',async()=>{
+ assert.equal(process.env.CI,'true');assert.equal(process.env.RTICORE_ATOMIC_TEST_URL,'postgresql://rticore_ci:rticore_ci_only@127.0.0.1:5432/rticore_atomic_ci');
+ const pool=new pg.Pool({connectionString:process.env.RTICORE_ATOMIC_TEST_URL,max:1});
+ try{
+  await pool.query('CREATE TEMP TABLE v311_single_query_probe(id int PRIMARY KEY)');
+  for(const [sql,args] of [['INSERT INTO v311_single_query_probe VALUES (1); SELECT 2',undefined],['INSERT INTO v311_single_query_probe VALUES ($1); SELECT 2',[1]]]){
+   await assert.rejects(executeUnscopedQuery(pool,sql,args),err=>err?.code==='42601');
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM v311_single_query_probe')).rows[0].n,0);
+  }
+  assert.equal((await executeUnscopedQuery(pool,"SELECT 'literal;semicolon' AS value;")).rows[0].value,'literal;semicolon');
+  assert.equal((await executeUnscopedQuery(pool,'INSERT INTO v311_single_query_probe VALUES ($1) RETURNING id',[3])).rows[0].id,3);
+ }finally{await pool.end();}
+});

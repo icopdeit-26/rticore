@@ -1,7 +1,7 @@
 import path from 'node:path';
 import {validateHostingerConfig} from './hostinger-config';
 import {executeAtomicBatch} from './postgres-atomic-batch';
-import {executeUnscopedQuery} from './postgres-unscoped-query';
+import {executeUnscopedQuery,type SingleQueryConfig} from './postgres-unscoped-query';
 import {executeAuthorizedEntityBatch, type EntityScope} from './postgres-entity-scope';
 import {executePersonalReport,type ReportScope,type ReportCommand} from './postgres-report-scope';
 import fs from 'node:fs';
@@ -91,6 +91,7 @@ async function createExecutor(): Promise<QueryExecutor> {
     const schemaSQL = fs.existsSync(schemaPath) ? fs.readFileSync(schemaPath, 'utf8') : '';
     type PgPool = {
       query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
+      query(config: SingleQueryConfig): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
       connect(): Promise<{query: PgPool['query']; release(error?: Error):void}>;
     };
     // A literal require lets Next.js trace the native PostgreSQL driver into standalone output.
