@@ -41,16 +41,17 @@ test('CAMS receiver receipt reads constrain idempotency key, source tenant and l
 
 const {executeCamsScopedTransaction}=require('../src/lib/postgres-cams-scope.ts');
 const camsScope={tenant:'defendit360',source:'source-a',entity:'entity-a'};
-function camsPool({prior={tenant:null,entity:null,owner:null,source:null},fail='',rollbackFail=false}={}){
+function camsPool({prior={tenant:null,entity:null,owner:null,source:null},fail='',rollbackFail=false,mutateAt='',mutated={}}={}){
  const calls=[];let released;let connects=0;
- const client={async query(sql,args){calls.push([sql,args]);if(sql===fail||(rollbackFail&&sql==='ROLLBACK'))throw Error('injected failure');return {rows:sql.includes('current_setting')?[prior]:[],rowCount:0};},release(error){released=error;}};
+ let current={...prior};
+ const client={async query(sql,args){calls.push([sql,args]);if(sql===fail||(rollbackFail&&sql==='ROLLBACK'))throw Error('injected failure');if(sql.includes("set_config('rticore.tenant_id'"))current={tenant:args[0],entity:args[1],source:args[2],owner:null};if(sql===mutateAt)current={...current,...mutated};return {rows:sql.includes('current_setting')?[{...current}]:[],rowCount:0};},release(error){released=error;}};
  return {pool:{async connect(){connects++;return client;}},calls,get released(){return released;},get connects(){return connects;}};
 }
 test('CAMS scoped transaction binds one connection, authenticates before work and expires callback',async()=>{
  const p=camsPool();let retained;
  const result=await executeCamsScopedTransaction(p.pool,camsScope,camsScope,async query=>{await query('AUTH');return true;},async query=>{retained=query;await query('WORK');return 17;});
  assert.equal(result,17);assert.equal(p.connects,1);assert.deepEqual(p.calls[2][1],['defendit360','entity-a','source-a']);
- assert.deepEqual(p.calls.slice(3).map(x=>x[0]),['AUTH','WORK','COMMIT']);assert.equal(p.released,undefined);assert.throws(()=>retained('LATE'),/TRANSACTION_CLOSED/);
+ assert.deepEqual(p.calls.slice(3).map(x=>x[0].includes('current_setting')?'SCOPE_CHECK':x[0]),['SCOPE_CHECK','AUTH','SCOPE_CHECK','WORK','SCOPE_CHECK','COMMIT']);assert.equal(p.released,undefined);assert.throws(()=>retained('LATE'),/TRANSACTION_CLOSED/);
 });
 test('CAMS scoped transaction rejects untrusted mapping before connection',async()=>{
  for(const patch of [{entity:'other'},{source:'other'},{tenant:'other'},{source:''},{source:' source-a'}]){
@@ -111,4 +112,12 @@ test('CAMS Inbox scoped rehearsal authenticates local session, rechecks role and
  assert.match(s,/\[identity.email,identity.role,TENANT,config.entity\]/);
  assert.match(s,/if\(!row\?\.result\)throw Error\('REVIEW_UNAVAILABLE'\)/);
  assert.match(s,/if\(!camsReviewAllowed\(process.env\)\)return reply/);
+});
+
+test('CAMS scope changes during authorization or work fail closed and discard the connection',async()=>{
+ for(const mutateAt of ['AUTH','WORK'])for(const mutated of [{tenant:'foreign'},{entity:'foreign'},{source:'foreign'},{owner:'unexpected'}]){
+  const p=camsPool({mutateAt,mutated});let worked=false;
+  await assert.rejects(executeCamsScopedTransaction(p.pool,camsScope,camsScope,async q=>{await q('AUTH');return true;},async q=>{worked=true;await q('WORK');}),/CAMS_SCOPE_CHANGED/);
+  assert.equal(worked,mutateAt==='WORK');assert.ok(p.released instanceof Error);assert.equal(p.calls.at(-1)[0],'ROLLBACK');assert.ok(!p.calls.some(x=>x[0]==='COMMIT'));
+ }
 });

@@ -28,10 +28,22 @@ export async function executeCamsScopedTransaction<T>(
    discard=Error('Unexpected pooled CAMS scope');throw Error('CAMS_SCOPE_POOL_CONTAMINATED');
   }
   await client.query("SELECT set_config('rticore.tenant_id',$1,true),set_config('rticore.legal_entity_id',$2,true),set_config('rticore.cams_source_tenant_id',$3,true)",[scope.tenant,scope.entity,scope.source]);
+  const assertBoundScope=async()=>{
+   const current=await client.query(cleanScopeSQL);
+   const row=current.rows[0];
+   if(current.rows.length!==1||row.tenant!==scope.tenant||row.entity!==scope.entity||row.source!==scope.source||row.owner!==null){
+    discard=Error('Unexpected CAMS transaction scope change');
+    throw Error('CAMS_SCOPE_CHANGED');
+   }
+  };
+  await assertBoundScope();
   active=true;
   if(await authorize(query)!==true)throw Error('CAMS_SCOPE_DENIED');
+  await assertBoundScope();
   const result=await work(query);
-  active=false;phase='commit';
+  active=false;
+  await assertBoundScope();
+  phase='commit';
   await client.query('COMMIT');
   return result;
  }catch(error){
