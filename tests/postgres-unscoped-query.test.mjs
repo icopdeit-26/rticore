@@ -6,8 +6,9 @@ function fixture({before=clean,after=clean,fail='',rollbackFails=false}={}){
  const calls=[];let check=0,release;
  return {calls,release:()=>release,pool:{async connect(){return {async query(sql,args){
   calls.push({sql,args});
-  if(sql===fail||(rollbackFails&&sql==='ROLLBACK'))throw Error('synthetic failure');
-  if(sql.includes('current_setting'))return {rows:[check++===0?before:after]};
+  const text=typeof sql==='string'?sql:sql.text;
+  if(text===fail||(rollbackFails&&text==='ROLLBACK'))throw Error('synthetic failure');
+  if(text.includes('current_setting'))return {rows:[check++===0?before:after]};
   return {rows:[{n:42}],rowCount:1};
  },release(error){release={error};}};}}};
 }
@@ -22,7 +23,7 @@ test('generic query rejects four inherited scopes before business SQL and discar
 });
 test('generic query returns parameterized result and commits only with clean scope',async()=>{
  const f=fixture();assert.deepEqual(await executeUnscopedQuery(f.pool,'SELECT $1 AS n',[42]),{rows:[{n:42}],rowCount:1});
- assert.deepEqual(f.calls[2],{sql:'SELECT $1 AS n',args:[42]});assert.equal(f.calls.at(-1).sql,'COMMIT');assert.equal(f.release().error,undefined);
+ assert.deepEqual(f.calls[2],{sql:{text:'SELECT $1 AS n',values:[42],queryMode:'extended'},args:undefined});assert.equal(f.calls.at(-1).sql,'COMMIT');assert.equal(f.release().error,undefined);
 });
 test('generic scope mutation, failed transaction boundaries and rollback fail closed',async()=>{
  for(const key of Object.keys(clean)){
@@ -34,4 +35,8 @@ test('generic scope mutation, failed transaction boundaries and rollback fail cl
   const f=fixture(opts);await assert.rejects(executeUnscopedQuery(f.pool,'SELECT 42'));assert.ok(f.release().error);
  }
  const f=fixture();await assert.rejects(executeUnscopedQuery(f.pool,'COMMIT'),/UNSCOPED_QUERY_KIND_DENIED/);assert.equal(f.calls.length,0);
+});
+
+test('generic zero-parameter query always requests extended protocol',async()=>{
+ const f=fixture();await executeUnscopedQuery(f.pool,'SELECT 42;');assert.deepEqual(f.calls[2],{sql:{text:'SELECT 42;',values:[],queryMode:'extended'},args:undefined});
 });
