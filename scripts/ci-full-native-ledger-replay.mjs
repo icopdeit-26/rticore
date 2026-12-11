@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import pg from 'pg';
 import {nativeMigrationManifest} from './native-migration-manifest.mjs';
 import {applyReviewedMigration,readLedger} from './native-migration-ledger.mjs';
+import {cutoverCheckpoint,verifyCutoverCheckpoint} from './ci-cutover-checkpoint.mjs';
 
 const e=process.env;
 assert.equal(e.CI,'true');
@@ -45,6 +46,7 @@ try{
  assert.equal(initial.complete,false);assert.equal(initial.next,manifest[0].path);assert.equal(initial.missing.length,43);
  const apply=m=>applyReviewedMigration(client,{target,manifest,path:m.path,expectedSha:m.sha256,sourceSha:sha,bytes:sources.get(m.path)});
  await assert.rejects(apply(manifest[1]),/MIGRATION_OUT_OF_ORDER/);
+ let beforeCutover;
  for(let i=0;i<manifest.length;i++){
    const m=manifest[i];
    const receipt=await apply(m);
@@ -53,6 +55,7 @@ try{
    assert.deepEqual(state.invalid,[]);
    assert.equal(state.missing.length,manifest.length-i-1);
    assert.equal(state.next,manifest[i+1]?.path??null);
+   if(m.path.endsWith('/0071_native_ai_request_budget.sql'))beforeCutover=await cutoverCheckpoint(client,'before');
    // Match the existing rehearsal baseline: canonical triggers follow the first two structural migrations.
    if(i===1){
      await client.query(readFileSync('tests/flexguard-commercial-fixture.sql','utf8'));
@@ -66,7 +69,10 @@ try{
  assert.equal(rows.length,manifest.length);
  assert.equal((await client.query("SELECT has_schema_privilege('rticore_app','rticore_migration_control','USAGE') AS allowed")).rows[0].allowed,false);
  assert.equal((await client.query("SELECT EXISTS(SELECT 1 FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid WHERE t.tgrelid='public.rticore_finance_role_assignments'::regclass AND t.tgname='rticore_fin_role_review' AND t.tgenabled IN ('O','A') AND position('to_jsonb(NEW)' in p.prosrc)>0) AS enabled")).rows[0].enabled,true);
+ assert.ok(beforeCutover,'pre-cutover checkpoint absent');
+ const cutover=verifyCutoverCheckpoint(beforeCutover,await cutoverCheckpoint(client,'after'));
  mkdirSync('artifacts/wave09',{recursive:true});
+ writeFileSync('artifacts/wave09/production-gap-cutover-evidence.json',JSON.stringify({...cutover,source_sha:sha,ordered_receipts:rows.length},null,2)+'\n');
  writeFileSync('artifacts/wave09/full-native-ledger-evidence.json',JSON.stringify({scope:'disposable_ci_actual_ordered_replay',source_sha:sha,expected:manifest.length,applied:rows.length,ordered_complete:final.complete,duplicate_replay:'already_recorded',finance_guard_present:true,production_applied:null,receipts:rows},null,2)+'\n');
  console.log('PASS: 43/43 actual ordered native migration receipts; disposable CI only');
 }finally{if(client)await client.end();await control.end();}
