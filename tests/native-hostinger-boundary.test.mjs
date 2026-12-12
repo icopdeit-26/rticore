@@ -21,7 +21,7 @@ test('native entity authorization requires complete enrolled credentials before 
   const pool={connect:async()=>({query:async(sql,args)=>{calls.push(sql);
    if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null,source:null}]};
    if(sql===entityScopeAuthorizationSQL){assert.equal(args.length,4);return {rows:eligible?[scope.expectedActor]:[]};}
-   return {rows:[],rowCount:0};
+   return {rows:[],rowCount:0,command:sql.split(' ')[0]};
   },release:()=>{released=true;}})};
   if(eligible){await executeAuthorizedEntityBatch(pool,scope,statements);assert.ok(calls.includes(statements[0].sql));assert.equal(calls.at(-1),'COMMIT');}
   else{await assert.rejects(executeAuthorizedEntityBatch(pool,scope,statements),/ENTITY_SCOPE_DENIED/);assert.ok(!calls.includes(statements[0].sql));assert.ok(!calls.some(x=>x.includes("set_config(")));assert.equal(calls.at(-1),'ROLLBACK');}
@@ -37,7 +37,7 @@ test('entity transaction rejects all preexisting pooled scopes before IAM or bus
   const pool={connect:async()=>({query:async sql=>{
    calls.push(sql);
    if(sql.includes("nullif(current_setting("))return {rows:[{tenant:null,entity:null,owner:null,source:null,[field]:'contaminated'}]};
-   return {rows:[],rowCount:0};
+   return {rows:[],rowCount:0,command:sql.split(' ')[0]};
   },release:error=>{discarded=error;}})};
   await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[{sql:'SELECT 42',args:[]}]),/ENTITY_SCOPE_POOL_CONTAMINATED/);
   assert.equal(calls.length,3);assert.match(calls[0],/^BEGIN/);assert.match(calls[1],/rticore.report_owner_email/);assert.equal(calls[2],'ROLLBACK');
@@ -59,7 +59,7 @@ test('entity batch discards uncertain BEGIN or COMMIT and failed ROLLBACK, witho
    if(sql===statement.sql&&['work','rollback'].includes(fault))throw Error('work rejected');
    if(sql==='COMMIT'&&fault==='commit')throw Error('commit interrupted');
    if(sql==='ROLLBACK'&&fault==='rollback')throw Error('rollback interrupted');
-   return {rows:[],rowCount:0};
+   return {rows:[],rowCount:0,command:sql.split(' ')[0]};
   },release:error=>{released++;discarded=error;}})};
   if(fault==='none')await executeAuthorizedEntityBatch(pool,scope,[statement]);
   else await assert.rejects(executeAuthorizedEntityBatch(pool,scope,[statement]),/interrupted|rejected/);

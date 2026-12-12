@@ -36,7 +36,8 @@ export async function executeAuthorizedEntityBatch(pool:{connect():Promise<Batch
  let discard:Error|undefined;
  let phase:'begin'|'work'|'commit'='begin';
  try{
-  await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+  const begin=await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+  if(begin.command!=='BEGIN')throw Error('ENTITY_SCOPE_BEGIN_UNCONFIRMED');
   phase='work';
   const prior=await client.query("SELECT nullif(current_setting('rticore.tenant_id',true),'') AS tenant, nullif(current_setting('rticore.legal_entity_id',true),'') AS entity, nullif(current_setting('rticore.report_owner_email',true),'') AS owner, nullif(current_setting('rticore.cams_source_tenant_id',true),'') AS source");
   if(prior.rows.length!==1||prior.rows[0].tenant!==null||prior.rows[0].entity!==null||prior.rows[0].owner!==null||prior.rows[0].source!==null){discard=Error('Unexpected pooled scope');throw Error('ENTITY_SCOPE_POOL_CONTAMINATED');}
@@ -51,12 +52,14 @@ export async function executeAuthorizedEntityBatch(pool:{connect():Promise<Batch
    changes=result.rowCount??0;results.push(result);
   }
   phase='commit';
-  await client.query('COMMIT');return results;
+  const commit=await client.query('COMMIT');
+  if(commit.command!=='COMMIT')throw Error('ENTITY_SCOPE_COMMIT_UNCONFIRMED');
+  return results;
  }catch(e){
   // A lost BEGIN/COMMIT response leaves connection or transaction state uncertain.
   // A later successful ROLLBACK cannot establish whether COMMIT took effect.
   if(phase!=='work')discard=Error('Scoped transaction boundary uncertain');
-  try{await client.query('ROLLBACK');}catch{discard=Error('Scoped rollback failed');}
+  try{const rollback=await client.query('ROLLBACK');if(rollback.command!=='ROLLBACK')throw Error('Rollback not confirmed');}catch{discard=Error('Scoped rollback failed');}
   throw e;
  }
  finally{client.release(discard);}
