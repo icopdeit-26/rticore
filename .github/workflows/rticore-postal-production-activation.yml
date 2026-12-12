@@ -32,6 +32,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run postal:native:validate
+      - run: node scripts/import-postal-native.mjs --validate-regional
       - run: npm run test:postal
   activate:
     if: github.ref == 'refs/heads/main'
@@ -62,6 +63,7 @@ jobs:
         run: |
           if [ "$REQUESTED_COVERAGE" != "$RTICORE_POSTAL_PRODUCTION_APPROVED_COVERAGE" ]; then exit 1; fi
           if [ "$REQUESTED_COVERAGE" = regional32 ]; then
+            node scripts/postal-regional-target-preflight.mjs
             node scripts/import-postal-native.mjs --apply-production-regional
           elif [ "$REQUESTED_COVERAGE" = national ]; then
             node scripts/import-postal-native.mjs --apply-production
