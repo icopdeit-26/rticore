@@ -153,3 +153,5 @@ test('postal errors preserve HTTP 503 and safe code without leaking raw details'
   assert.equal(data.success,false);assert.equal(data.code,'42P01');assert.ok(!JSON.stringify(data).includes('secret private database details'));
  }
 });
+
+test('regional response distinguishes incomplete coverage without bypassing authorization',async()=>{const r=route('sales',{scope:'regional',match:false});const d=await (await r.GET(request('98486'))).json();assert.equal(d.scope,'regional');assert.deepEqual(d.areas,[]);assert.match(d.message,/32 provinsi/);const s=await (await r.GET(suggest('Papua'))).json();assert.equal(s.scope,'regional');assert.deepEqual(s.suggestions,[]);});

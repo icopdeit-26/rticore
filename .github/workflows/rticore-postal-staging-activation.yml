@@ -10,6 +10,7 @@ on:
         options:
           - validate
           - import-staging
+          - import-staging-regional
 permissions:
   contents: read
 concurrency:
@@ -29,7 +30,7 @@ jobs:
       - run: npm run postal:native:validate
       - run: npm run test:postal
   import-staging:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'import-staging'
+    if: github.ref == 'refs/heads/main' && (inputs.operation == 'import-staging' || inputs.operation == 'import-staging-regional')
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -48,4 +49,8 @@ jobs:
           RTICORE_STAGING_EXPECTED_DATABASE: ${{ vars.RTICORE_STAGING_EXPECTED_DATABASE }}
           RTICORE_POSTAL_SOURCE_SHA256: 5e43dfa7dccf0b183c1c1b7a84d70cbd2462024f159b2f460a794bd2114ce44f
           RTICORE_POSTAL_IMPORT_SCOPE: staging
-        run: npm run postal:native:import-staging
+          REQUESTED_OPERATION: ${{ inputs.operation }}
+        run: |
+          if [ "$REQUESTED_OPERATION" = import-staging-regional ]; then
+            node scripts/import-postal-native.mjs --apply-staging-regional
+          else npm run postal:native:import-staging; fi

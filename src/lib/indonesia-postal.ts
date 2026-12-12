@@ -21,7 +21,9 @@ export async function assertPostalReferenceReady(db:D1DB){
  if(!meta)throw new Error('Referensi wilayah nasional belum siap. Hubungi Administrator.');
  return meta.source_version;
 }
-export type PostalReferenceScope='national'|'limited';
+export type PostalReferenceScope='national'|'regional'|'limited';
+const regionalProvinceCodes=new Set('11 12 13 14 15 16 17 18 19 21 31 32 33 34 35 36 51 52 53 61 62 63 64 65 71 72 73 74 75 76 81 82'.split(' '));
+const regionalReadySQL="SELECT source_version FROM rticore_postal_regional_state WHERE singleton=1 AND status='regional_ready' AND row_count=76365 AND province_count=32 AND postal_count=9790 AND source_version='33d362f827030606ab15a4f29a42c22c2eba3c7b:regional32'";
 export function postalErrorCode(error:unknown):string{
  const origin=error&&typeof error==='object'&&'cause' in error&&error.cause?error.cause:error;
  const code=origin&&typeof origin==='object'&&'code' in origin?String(origin.code):'';
@@ -44,6 +46,8 @@ const verifiedColumns='region_code,postal_code,province_code,province_name,regen
 export async function getPostalReferenceScope(db:D1DB):Promise<PostalReferenceScope>{
  const meta=await db.prepare("SELECT source_version FROM rticore_postal_import_state WHERE singleton=1 AND status='ready' AND row_count>=80000 AND province_count=38 AND postal_count>0").first<{source_version:string}>();
  if(meta)return 'national';
+ // Older deployments may not have the separate regional marker table.
+ try{if(await db.prepare(regionalReadySQL).first())return 'regional';}catch{/* no regional readiness claim */}
  // A limited verified reference is deliberately separate from the national readiness marker.
  try{
   const row=await db.prepare('SELECT 1 AS present FROM rticore_postal_verified_subset LIMIT 1').first<{present:number}>();
@@ -81,12 +85,14 @@ export async function findPostalAreasByCode(db:D1DB,postal:string):Promise<Posta
       typeof (area as PostalArea).village_name!=='string')){
    throw new Error('Referensi wilayah pada kode pos ini tidak konsisten. Hubungi Administrator.');
   }
+  if(scope==='regional'&&(parsed as PostalArea[]).some(a=>!regionalProvinceCodes.has(a.province_code)))throw new Error('Referensi regional tidak konsisten. Hubungi Administrator.');
   return parsed as PostalArea[];
  }
  const rows=await db.prepare(
   'SELECT region_code,postal_code,province_code,province_name,regency_code,regency_name,district_code,district_name,village_name,village_kind FROM rticore_postal_areas WHERE postal_code=? ORDER BY province_name,regency_name,district_name,village_name LIMIT 501'
  ).bind(postal).all<PostalArea>();
  if(rows.results.length>500)throw new Error('Terlalu banyak wilayah untuk satu kode pos.');
+ if(scope==='regional'&&rows.results.some(a=>!regionalProvinceCodes.has(a.province_code)))throw new Error('Referensi regional tidak konsisten. Hubungi Administrator.');
  return rows.results;
 }
 /** Server-side integrity gate. Never trust the region names/codes submitted by a browser. */
@@ -115,7 +121,7 @@ export async function searchPostalSuggestions(db:D1DB,raw:string):Promise<Postal
  if(!validPostalSearchQuery(query))throw new Error('Cari minimal 2 angka atau 3 huruf wilayah (maksimal 50 karakter).');
  const scope=await getPostalReferenceScope(db);
  const digits=/^[0-9]+$/.test(query);
- const compact=scope==='national'&&await hasCompactPostalReference(db);
+ const compact=scope!=='limited'&&await hasCompactPostalReference(db);
  const suggestions=new Map<string,PostalSuggestion>();
  const matches=(area:PostalArea)=>[area.village_name,area.district_name,area.regency_name,area.province_name]
   .some(value=>value.toLocaleLowerCase('id-ID').includes(query.toLocaleLowerCase('id-ID')));
@@ -131,6 +137,7 @@ export async function searchPostalSuggestions(db:D1DB,raw:string):Promise<Postal
    if(!Array.isArray(areas)||areas.length===0||
       areas.some(a=>!a||typeof a!=='object'||(a as PostalArea).postal_code!==row.postal_code))
     throw new Error('Master kode pos tidak konsisten.');
+   if(scope==='regional'&&(areas as PostalArea[]).some(a=>!regionalProvinceCodes.has(a.province_code)))throw new Error('Referensi regional tidak konsisten.');
    const match=digits?(areas as PostalArea[])[0]:(areas as PostalArea[]).find(matches);
    if(match)suggestions.set(row.postal_code,{postal_code:row.postal_code,description:description(match)});
    if(suggestions.size>=25)break;
@@ -138,11 +145,12 @@ export async function searchPostalSuggestions(db:D1DB,raw:string):Promise<Postal
  }else{
   const table=scope==='limited'?'rticore_postal_verified_subset':'rticore_postal_areas';
   const sql=digits
-   ?'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM '+table+' WHERE postal_code LIKE ? ORDER BY postal_code LIMIT 150'
-   :'SELECT postal_code,province_name,regency_name,district_name,village_name,village_kind FROM '+table+' WHERE LOWER(province_name) LIKE LOWER(?) OR LOWER(regency_name) LIKE LOWER(?) OR LOWER(district_name) LIKE LOWER(?) OR LOWER(village_name) LIKE LOWER(?) ORDER BY postal_code LIMIT 150';
+   ?'SELECT postal_code,province_code,province_name,regency_name,district_name,village_name,village_kind FROM '+table+' WHERE postal_code LIKE ? ORDER BY postal_code LIMIT 150'
+   :'SELECT postal_code,province_code,province_name,regency_name,district_name,village_name,village_kind FROM '+table+' WHERE LOWER(province_name) LIKE LOWER(?) OR LOWER(regency_name) LIKE LOWER(?) OR LOWER(district_name) LIKE LOWER(?) OR LOWER(village_name) LIKE LOWER(?) ORDER BY postal_code LIMIT 150';
   const args=digits?[query+'%']:Array(4).fill('%'+query+'%');
-  const rows=await db.prepare(sql).bind(...args).all<Pick<PostalArea,'postal_code'|'province_name'|'regency_name'|'district_name'|'village_name'|'village_kind'>>();
+  const rows=await db.prepare(sql).bind(...args).all<Pick<PostalArea,'postal_code'|'province_code'|'province_name'|'regency_name'|'district_name'|'village_name'|'village_kind'>>();
   for(const row of rows.results){
+   if(scope==='regional'&&!regionalProvinceCodes.has(row.province_code))throw new Error('Referensi regional tidak konsisten.');
    if(!suggestions.has(row.postal_code))
     suggestions.set(row.postal_code,{postal_code:row.postal_code,description:description(row as PostalArea)});
    if(suggestions.size>=25)break;

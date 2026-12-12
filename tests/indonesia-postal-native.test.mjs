@@ -104,3 +104,6 @@ test('national identity audit detects equal-count substitutions, type errors and
  assert.throws(()=>parseAdministrativeReference(bytes,{expectedBlob:'0'.repeat(40),expectedCount:3}),/checksum/);
  assert.throws(()=>parseAdministrativeReference(bytes,{expectedBlob,expectedCount:4}),/coverage/);
 });
+
+import {selectRegional32,regional32Provinces} from '../scripts/import-postal-native.mjs';
+test('regional32 explicitly excludes all six Papua provinces and rejects incomplete coverage',()=>{assert.equal(regional32Provinces.length,32);for(const code of ['91','92','93','94','95','96'])assert.ok(!regional32Provinces.includes(code));assert.throws(()=>selectRegional32([]),/coverage/);});
