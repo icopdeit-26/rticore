@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {verifyRecovery,recoveryDigestSQL,recoveryCatalogSQL} from '../scripts/native-recovery-data-parity.mjs';
+import {verifyRecovery,recoveryDigestSQL,recoveryCatalogSQL,compareRecoveryLedger} from '../scripts/native-recovery-data-parity.mjs';
 const row={name:'example',columns:[['id','text']]};
 const digest='a'.repeat(64);
 function mock(rows=[row],d=digest,n='2'){
  const commands=[];
  return {commands,async query(q){commands.push(q);
+ if(q.includes('AS schema_present'))return {rows:[{schema_present:false,target_present:false,applied_present:false}]};
  if(q.includes('jsonb_agg'))return {rows};
  if(q.includes('string_agg'))return {rows:[{n,digest:d}]};
  return {rows:[]};}};
@@ -190,4 +191,27 @@ test('maintenance refuses all four contaminated scopes and incomplete scope shap
   await assert.rejects(scoped(async()=>{work++;}),MaintenanceTransactionUncertain);
   assert.equal(calls.length,3);
  }
+});
+
+function ledgerMock(state='present',receiptDigest=digest){
+ return {async query(q){
+ if(q.includes('AS schema_present'))return {rows:[{schema_present:state!=='absent',target_present:state==='present',applied_present:state==='present'}]};
+ if(q.includes('"target"'))return {rows:[{n:'1',digest}]};
+ if(q.includes('"applied"'))return {rows:[{n:'43',digest:receiptDigest}]};
+ throw Error('Unexpected query');
+ }};
+}
+test('recovery detects missing or changed migration ledger without disclosing row digests',async()=>{
+ const a=ledgerMock(),b=ledgerMock();
+ const same=await compareRecoveryLedger(a,b);assert.equal(same.matched,true);assert.equal(same.sourceReceiptCount,'43');assert.equal(same.ledgerCertified,false);
+ assert.ok(!JSON.stringify(same).includes(digest));
+ for(const other of [ledgerMock('absent'),ledgerMock('partial'),ledgerMock('present','b'.repeat(64))])assert.equal((await compareRecoveryLedger(a,other)).matched,false);
+ assert.equal((await compareRecoveryLedger(ledgerMock('partial'),ledgerMock('partial'))).matched,false);
+ const absent=await compareRecoveryLedger(ledgerMock('absent'),ledgerMock('absent'));assert.equal(absent.matched,true);assert.equal(absent.ledgerCertified,false);
+});
+test('exact recovery mode includes migration ledger and rejects ledger mismatch',async()=>{
+ const a=catalogMock(),b=catalogMock(),aq=a.query.bind(a),bq=b.query.bind(b);
+ a.query=q=>q.includes('AS schema_present')||q.includes('FROM rticore_migration_control.')?ledgerMock().query(q):aq(q);
+ b.query=q=>q.includes('AS schema_present')||q.includes('FROM rticore_migration_control.')?ledgerMock('present','b'.repeat(64)).query(q):bq(q);
+ const result=await verifyRecovery(a,b,{compareCatalog:true});assert.equal(result.catalog.complete,true);assert.equal(result.migrationLedger.matched,false);assert.equal(result.complete,false);
 });
