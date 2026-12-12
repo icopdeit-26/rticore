@@ -12,13 +12,32 @@ export function auditExport(manifest, snapshot, verifySource) {
  const markerMatches=snapshot.marker?.branch_id===snapshot.observed_branch_id && snapshot.marker?.scope==='isolated_staging';
  const result=compareLedger(manifest,snapshot.rows,verifySource);
  const observedPaths=new Set(snapshot.rows.map(r=>r.path));
+ // Separate receipt content integrity from ordering: a valid historical receipt
+ // after a missing predecessor is not eligible for replay or ledger backfill.
+ const counts=new Map();
+ for(const row of snapshot.rows)counts.set(row.path,(counts.get(row.path)||0)+1);
+ const entries=new Map(manifest.map(m=>[m.path,m]));
+ const contentInvalid=new Set();
+ for(const row of snapshot.rows){
+  const expected=entries.get(row.path);
+  if(!expected||counts.get(row.path)!==1||!compareLedger([expected],[row],verifySource).complete)contentInvalid.add(row.path);
+ }
+ const orderInvalid=result.invalid.filter(path=>!contentInvalid.has(path));
+ const replayAllowed=markerMatches&&result.invalid.length===0&&!result.complete;
+ const blockers=[
+  ...(!markerMatches?['TARGET_MARKER_MISMATCH']:[]),
+  ...(contentInvalid.size?['RECEIPT_CONTENT_OR_PROVENANCE_INVALID']:[]),
+  ...(orderInvalid.length?['RECEIPT_ORDER_INVALID']:[])
+ ];
  let prefix=0;
  while(prefix<manifest.length && observedPaths.has(manifest[prefix].path) && !result.invalid.includes(manifest[prefix].path))prefix++;
  return {scope:'offline_ledger_metadata_only',branch:snapshot.observed_branch_id,marker_matches:markerMatches,
    expected_count:manifest.length,recorded_count:snapshot.rows.length,valid_ordered_prefix:prefix,
    invalid:result.invalid,missing:result.missing,next:result.next,
+   content_invalid:[...contentInvalid],order_invalid:orderInvalid,
+   replay_eligible:replayAllowed,next_replay_path:replayAllowed?result.next:null,blockers,
    ledger_complete:markerMatches&&result.complete,production_certified:false,
-   action:markerMatches&&result.complete?'review_schema_and_runtime_acceptance':'reconcile_in_fresh_isolated_rehearsal'};
+   action:markerMatches&&result.complete?'review_schema_and_runtime_acceptance':replayAllowed?'review_next_ordered_migration':'reconcile_in_fresh_isolated_rehearsal'};
 }
 function git(args){return execFileSync('git',args,{maxBuffer:16*1024*1024,stdio:['ignore','pipe','ignore']});}
 function main(){
