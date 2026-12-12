@@ -42,7 +42,7 @@ async function recoveryLedgerSnapshot(client){
  const entries=[];
  for(const name of ['target','applied']){
   const {rows}=await client.query(`SELECT count(*)::text AS n,encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h COLLATE "C"),''),'UTF8')),'hex') AS digest FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') AS h FROM rticore_migration_control.${quoteIdent(name)} t) s`);
-  requireCondition(rows.length===1&&typeof rows[0].n==='string'&&/^\\d+$/.test(rows[0].n)&&typeof rows[0].digest==='string'&&/^[a-f0-9]{64}$/.test(rows[0].digest),'INVALID_NATIVE_LEDGER_DIGEST');
+  requireCondition(rows.length===1&&typeof rows[0].n==='string'&&/^[0-9]+$/.test(rows[0].n)&&typeof rows[0].digest==='string'&&/^[a-f0-9]{64}$/.test(rows[0].digest),'INVALID_NATIVE_LEDGER_DIGEST');
   entries.push(rows[0]);
  }
  return {state:'present',entries};
