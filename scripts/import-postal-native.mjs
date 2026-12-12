@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {auditNationalIdentityCoverage,assertNationalIdentityCoverage} from './postal-national-identity-review.mjs';
 export const version='33d362f827030606ab15a4f29a42c22c2eba3c7b';
 export const verifiedSourceSHA256='5e43dfa7dccf0b183c1c1b7a84d70cbd2462024f159b2f460a794bd2114ce44f';
 export const source='https://raw.githubusercontent.com/mrayhanfadil/kodepos-id/'+version+'/kodepos_parsed.csv';
@@ -132,6 +133,8 @@ export async function main(){
   if(counts.rows!==83712-excluded.length||counts.provinces!==38||counts.postalCodes!==10668)throw Error('Reconciled national coverage mismatch');
   console.log(JSON.stringify({result:'crosswalk-validated',...counts,crosswalkHash,releaseVersion,excluded}));
  }
+ // Existing PBD-only reconciliation cannot certify the whole national identity set.
+ if(scope==='production')assertNationalIdentityCoverage(await auditNationalIdentityCoverage(rows));
  if(validateCrosswalk)return;
  const {connectionString,expectedDb}=resolveImportTarget(scope,checksum);
  const {Client}=await import('pg');

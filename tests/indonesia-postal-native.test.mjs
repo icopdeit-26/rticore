@@ -84,3 +84,23 @@ test('known source conflict exclusion requires exact evidence and retained mappi
  assert.throws(()=>apply({...doc,status:'candidate_not_approved'}),/Invalid/);
  assert.throws(()=>apply({...doc,mappings:[{...mapping,code:'96.03.06.2004'}]}),/does not match/);
 });
+
+import {parseAdministrativeReference,compareAdministrativeIdentities,assertNationalIdentityCoverage} from '../scripts/postal-national-identity-review.mjs';
+test('national identity audit detects equal-count substitutions, type errors and missing customary villages',()=>{
+ const bytes=Buffer.from("('11','Aceh'),('11.01','Kabupaten Example'),('11.01.01','Example'),('11.01.01.2001','A'),('11.01.01.1002','B'),('11.01.01.3003','C')");
+ const expectedBlob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex');
+ const ref=parseAdministrativeReference(bytes,{expectedBlob,expectedCount:3});
+ assert.equal(ref.get('11.01.01.3003').type,'Desa Adat');
+ const row=(code,type)=>[code,'12345','11','Aceh','11.01','Kabupaten Example','11.01.01','Example','Test',type,version];
+ const correct=[row('11.01.01.2001','Desa'),row('11.01.01.1002','Kelurahan'),row('11.01.01.3003','Desa Adat')];
+ assert.doesNotThrow(()=>assertNationalIdentityCoverage(compareAdministrativeIdentities(correct,ref)));
+ const bad=compareAdministrativeIdentities([correct[0],row('11.01.01.1002','Desa'),row('11.01.01.2004','Desa')],ref);
+ assert.equal(bad.referenceCount,bad.candidateCount);
+ assert.deepEqual(bad.referenceOnly,['11.01.01.3003']);
+ assert.deepEqual(bad.candidateOnly,['11.01.01.2004']);
+ assert.deepEqual(bad.typeMismatches,['11.01.01.1002']);
+ assert.throws(()=>assertNationalIdentityCoverage(bad),/unresolved/);
+ assert.throws(()=>compareAdministrativeIdentities([correct[0],correct[0]],ref),/Duplicate/);
+ assert.throws(()=>parseAdministrativeReference(bytes,{expectedBlob:'0'.repeat(40),expectedCount:3}),/checksum/);
+ assert.throws(()=>parseAdministrativeReference(bytes,{expectedBlob,expectedCount:4}),/coverage/);
+});
