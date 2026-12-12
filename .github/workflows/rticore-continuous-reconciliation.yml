@@ -1,0 +1,66 @@
+name: RTICORE continuous release reconciliation
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/rticore-continuous-reconciliation.yml'
+permissions:
+  contents: read
+  actions: read
+  checks: read
+  pull-requests: read
+concurrency:
+  group: rticore-continuous-reconciliation
+  cancel-in-progress: false
+jobs:
+  reconcile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Reconcile exact main and open PR evidence (read only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REPO" == "icopdeit-26/rticore" ]]
+          required='["operational-outbox","native-release-evidence-contract","regression","inventory"]'
+          runs() {
+            gh api --paginate "repos/$REPO/actions/runs?head_sha=$1&event=$2&per_page=100" --jq '.workflow_runs[] | {id,head_sha,status,conclusion}' | jq -s --arg sha "$1" '[.[] | select(.head_sha == $sha)]'
+          }
+          counts() {
+            jq -c '{total:length, pass:([.[]|select(.conclusion=="success")]|length), failed:([.[]|select(.status=="completed" and .conclusion!="success")]|length), pending:([.[]|select(.status!="completed")]|length)}'
+          }
+          main_sha=$(gh api "repos/$REPO/branches/main" --jq '.commit.sha')
+          [[ "$main_sha" =~ ^[a-f0-9]{40}$ ]]
+          main_runs=$(runs "$main_sha" push)
+          {
+            printf '# Continuous reconciliation (read only)\n\n'
+            printf 'Main exact SHA: `%s`\n\n' "$main_sha"
+            printf 'Main push CI: `%s`\n\n' "$(counts <<< "$main_runs")"
+            printf '| PR | Exact HEAD | CI counts | Required checks | Review | Disposition |\n'
+            printf '|---|---|---|---|---|---|\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+          gh api --paginate "repos/$REPO/pulls?state=open&base=main&per_page=100" --jq '.[] | {number,head:.head.sha,draft}' | jq -s '.' > "$RUNNER_TEMP/rticore-prs.json"
+          while IFS= read -r pr; do
+            number=$(jq -r '.number' <<< "$pr")
+            sha=$(jq -r '.head' <<< "$pr")
+            draft=$(jq -r '.draft' <<< "$pr")
+            [[ "$number" =~ ^[0-9]+$ && "$sha" =~ ^[a-f0-9]{40}$ ]]
+            pr_runs=$(runs "$sha" pull_request)
+            check_runs=$(gh api --paginate "repos/$REPO/commits/$sha/check-runs?filter=latest&per_page=100" --jq '.check_runs[] | {name,status,conclusion,head_sha,app_id:.app.id}' | jq -s '.')
+            required_pass=$(jq -r --argjson required "$required" --arg sha "$sha" '[$required[] as $name | ([.[] | select(.name==$name and .head_sha==$sha and .app_id==15368)] | select(length>0 and all(.[]; .status=="completed" and .conclusion=="success"))) ] | length' <<< "$check_runs")
+            review=$(gh pr view "$number" --repo "$REPO" --json headRefOid,reviewDecision,mergeStateStatus,isDraft)
+            review_state=$(jq -r '.reviewDecision // "UNKNOWN"' <<< "$review")
+            case "$review_state" in APPROVED|CHANGES_REQUESTED|REVIEW_REQUIRED) ;; *) review_state=UNKNOWN;; esac
+            disposition=HOLD
+            if [[ "$draft" == false && "$required_pass" == 4 ]] && jq -e --arg sha "$sha" '.headRefOid==$sha and .reviewDecision=="APPROVED" and .mergeStateStatus=="CLEAN" and .isDraft==false' <<< "$review" >/dev/null && jq -e 'length>0 and all(.[]; .status=="completed" and .conclusion=="success")' <<< "$pr_runs" >/dev/null; then
+              disposition=REVIEW_FOR_PROTECTED_MERGE
+            fi
+            printf '| #%s | `%s` | `%s` | %s/4 | %s | %s |\n' "$number" "$sha" "$(counts <<< "$pr_runs")" "$required_pass" "$review_state" "$disposition" >> "$GITHUB_STEP_SUMMARY"
+          done < <(jq -c '.[]' "$RUNNER_TEMP/rticore-prs.json")
+          printf '\nNo merge, deployment, database mutation or production certification is performed. GitHub branch protection remains authoritative. Scheduled execution can be delayed.\n' >> "$GITHUB_STEP_SUMMARY"
