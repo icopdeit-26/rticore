@@ -29,7 +29,7 @@ export async function GET(request:Request){
   const scope=await getPostalReferenceScope(auth.identity.db);
   const areas=await findPostalAreasByCode(auth.identity.db,postal);
   if(areas.length>500)return reply({success:false,message:'Terlalu banyak wilayah pada kode pos ini; hubungi Administrator master data.'},409);
-  if(areas.length===0)return reply({success:true,scope,areas:[],message:'Kode pos tidak ditemukan dalam referensi wilayah. Periksa kembali nomor yang dimasukkan.'});
+  if(areas.length===0)return reply({success:true,scope,areas:[],message:scope==='regional'?'Kode pos belum tersedia dalam cakupan 32 provinsi di luar Papua. Hubungi administrator untuk verifikasi alamat.':'Kode pos tidak ditemukan dalam referensi wilayah. Periksa kembali nomor yang dimasukkan.'});
   return reply({success:true,scope,areas});
  }catch(error){
   const code=postalErrorCode(error);console.error('[postal] lookup failed',code);

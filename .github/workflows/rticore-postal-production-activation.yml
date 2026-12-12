@@ -2,6 +2,14 @@ name: RTICORE Postal Production Activation
 on:
   workflow_dispatch:
     inputs:
+      coverage:
+        description: Approved release coverage
+        required: true
+        default: regional32
+        type: choice
+        options:
+          - regional32
+          - national
       approval_ref:
         description: Approved change record including source provenance, official mapping, backup and staging UAT evidence
         required: true
@@ -46,7 +54,15 @@ jobs:
           RTICORE_POSTAL_PRODUCTION_EXPECTED_DATABASE: ${{ vars.RTICORE_POSTAL_PRODUCTION_EXPECTED_DATABASE }}
           RTICORE_POSTAL_PRODUCTION_APPROVED_SHA256: ${{ vars.RTICORE_POSTAL_PRODUCTION_APPROVED_SHA256 }}
           RTICORE_POSTAL_PRODUCTION_APPROVED_CROSSWALK_SHA256: ${{ vars.RTICORE_POSTAL_PRODUCTION_APPROVED_CROSSWALK_SHA256 }}
+          RTICORE_POSTAL_PRODUCTION_APPROVED_COVERAGE: ${{ vars.RTICORE_POSTAL_PRODUCTION_APPROVED_COVERAGE }}
+          REQUESTED_COVERAGE: ${{ inputs.coverage }}
           RTICORE_POSTAL_PRODUCTION_APPROVAL_REF: ${{ inputs.approval_ref }}
           RTICORE_POSTAL_SOURCE_SHA256: 5e43dfa7dccf0b183c1c1b7a84d70cbd2462024f159b2f460a794bd2114ce44f
           RTICORE_POSTAL_IMPORT_SCOPE: production
-        run: node scripts/import-postal-native.mjs --apply-production
+        run: |
+          if [ "$REQUESTED_COVERAGE" != "$RTICORE_POSTAL_PRODUCTION_APPROVED_COVERAGE" ]; then exit 1; fi
+          if [ "$REQUESTED_COVERAGE" = regional32 ]; then
+            node scripts/import-postal-native.mjs --apply-production-regional
+          elif [ "$REQUESTED_COVERAGE" = national ]; then
+            node scripts/import-postal-native.mjs --apply-production
+          else exit 1; fi

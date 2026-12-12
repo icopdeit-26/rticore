@@ -2,6 +2,7 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {auditNationalIdentityCoverage,assertNationalIdentityCoverage} from './postal-national-identity-review.mjs';
 export const version='33d362f827030606ab15a4f29a42c22c2eba3c7b';
 export const verifiedSourceSHA256='5e43dfa7dccf0b183c1c1b7a84d70cbd2462024f159b2f460a794bd2114ce44f';
 export const source='https://raw.githubusercontent.com/mrayhanfadil/kodepos-id/'+version+'/kodepos_parsed.csv';
@@ -102,12 +103,21 @@ export function resolveImportTarget(scope, checksum, env=process.env){
  u.search='';
  return {connectionString:u.toString(),expectedDb};
 }
+export const regional32Provinces='11 12 13 14 15 16 17 18 19 21 31 32 33 34 35 36 51 52 53 61 62 63 64 65 71 72 73 74 75 76 81 82'.split(' ');
+export function selectRegional32(rows){
+ const selected=rows.filter(r=>regional32Provinces.includes(r[2])).map(r=>{const out=[...r];out[10]=version+':regional32';return out;});
+ assertCanonicalProductionCodes(selected);
+ const provinces=[...new Set(selected.map(r=>r[2]))].sort();
+ if(selected.length!==76365||new Set(selected.map(r=>r[0])).size!==76365||new Set(selected.map(r=>r[1])).size!==9790||JSON.stringify(provinces)!==JSON.stringify(regional32Provinces)||selected.some(r=>r[0][9]!== (r[9]==='Kelurahan'?'1':'2')))throw Error('Regional32 coverage mismatch');
+ return selected;
+}
 export async function main(){
  const args=process.argv.slice(2);
- if(args.length>1||args.some(a=>!['--apply-staging','--apply-production','--validate-crosswalk','--apply-staging-crosswalk'].includes(a)))throw Error('Unknown or conflicting option');
- const scope=args.includes('--apply-production')?'production':args.some(a=>a==='--apply-staging'||a==='--apply-staging-crosswalk')?'staging':null;
+ if(args.length>1||args.some(a=>!['--apply-staging','--apply-production','--validate-crosswalk','--apply-staging-crosswalk','--apply-staging-regional','--apply-production-regional','--validate-regional'].includes(a)))throw Error('Unknown or conflicting option');
+ const regional=args.some(a=>a.endsWith('-regional'));
+ const scope=args.some(a=>a==='--apply-production'||a==='--apply-production-regional')?'production':args.some(a=>a==='--apply-staging'||a==='--apply-staging-crosswalk'||a==='--apply-staging-regional')?'staging':null;
  const validateCrosswalk=args.includes('--validate-crosswalk');
- const useCrosswalk=scope==='production'||validateCrosswalk||args.includes('--apply-staging-crosswalk');
+ const useCrosswalk=!regional&&(scope==='production'||validateCrosswalk||args.includes('--apply-staging-crosswalk'));
  const response=await fetch(source,{signal:AbortSignal.timeout(120000),redirect:'error'});
  if(!response.ok)throw Error('Source HTTP '+response.status);
  const bytes=Buffer.from(await response.arrayBuffer());
@@ -122,6 +132,7 @@ export async function main(){
  if(counts.rows!==83712||counts.postalCodes!==10668)throw Error('Pinned postal dataset coverage mismatch');
  if(!rows.some(r=>r[1]==='40111'&&r[8].toLowerCase()==='braga'))throw Error('40111 regression missing');
  console.log(JSON.stringify({source,checksum,...counts,mode:scope||'validate-only'}));
+ if(regional){rows=selectRegional32(rows);releaseVersion=version+':regional32';counts={rows:rows.length,provinces:32,postalCodes:new Set(rows.map(r=>r[1])).size};console.log(JSON.stringify({result:'regional32-validated',...counts,releaseVersion,scope:'regional',approval:'source-approval-required'}));}
  if(!scope&&!useCrosswalk)return;
  if(useCrosswalk){
   const crosswalkBytes=await readFile(new URL('../docs/data/postal-pbd-approved-crosswalk.json',import.meta.url));
@@ -132,6 +143,9 @@ export async function main(){
   if(counts.rows!==83712-excluded.length||counts.provinces!==38||counts.postalCodes!==10668)throw Error('Reconciled national coverage mismatch');
   console.log(JSON.stringify({result:'crosswalk-validated',...counts,crosswalkHash,releaseVersion,excluded}));
  }
+ // Existing PBD-only reconciliation cannot certify the whole national identity set.
+ if(scope==='production'&&!regional)assertNationalIdentityCoverage(await auditNationalIdentityCoverage(rows));
+ if(scope==='production'&&regional&&process.env.RTICORE_POSTAL_PRODUCTION_APPROVED_COVERAGE!=='regional32')throw Error('Explicit regional32 production approval required');
  if(validateCrosswalk)return;
  const {connectionString,expectedDb}=resolveImportTarget(scope,checksum);
  const {Client}=await import('pg');
@@ -147,6 +161,13 @@ export async function main(){
   await db.query('LOCK TABLE rticore_postal_areas,rticore_postal_lookup,rticore_postal_import_state IN SHARE ROW EXCLUSIVE MODE');
   const before=await db.query('SELECT (SELECT count(*) FROM rticore_postal_areas) AS a,(SELECT count(*) FROM rticore_postal_lookup) AS l,(SELECT count(*) FROM rticore_postal_import_state) AS s');
   if(Object.values(before.rows[0]).some(v=>Number(v)!==0))throw Error('Nonempty master: no overwrite; reviewed refresh procedure required');
+  if(regional){
+   // Separate marker; never weaken the existing national readiness constraints.
+   await db.query("CREATE TABLE IF NOT EXISTS public.rticore_postal_regional_state(singleton integer PRIMARY KEY CHECK(singleton=1),status text NOT NULL CHECK(status='regional_ready'),source_version text NOT NULL CHECK(source_version='33d362f827030606ab15a4f29a42c22c2eba3c7b:regional32'),row_count integer NOT NULL CHECK(row_count=76365),province_count integer NOT NULL CHECK(province_count=32),postal_count integer NOT NULL CHECK(postal_count=9790),verified_at text NOT NULL)");
+   await db.query('LOCK TABLE public.rticore_postal_regional_state IN SHARE ROW EXCLUSIVE MODE');
+   if((await db.query('SELECT 1 FROM public.rticore_postal_regional_state LIMIT 1')).rows.length)throw Error('Regional master already initialized');
+   if(scope==='production')await db.query('GRANT SELECT ON public.rticore_postal_regional_state TO rticore_app');
+  }
   for(let i=0;i<rows.length;i+=500){
    const chunk=rows.slice(i,i+500);
    const placeholders=chunk.map((r,j)=>'('+r.map((_,k)=>'$'+(j*cols.length+k+1)).join(',')+')').join(',');
@@ -157,8 +178,9 @@ export async function main(){
   const verified=await db.query('SELECT count(*) AS rows,count(DISTINCT province_code) AS provinces,count(DISTINCT postal_code) AS postal_codes FROM rticore_postal_areas');
   const v=verified.rows[0];
   const compact=(await db.query('SELECT count(*) AS codes,coalesce(sum(village_count),0) AS rows FROM rticore_postal_lookup')).rows[0];
-  if(Number(v.rows)!==counts.rows||Number(v.provinces)!==38||Number(v.postal_codes)!==counts.postalCodes||Number(compact.codes)!==counts.postalCodes||Number(compact.rows)!==counts.rows)throw Error('Imported coverage mismatch');
-  await db.query("INSERT INTO rticore_postal_import_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[releaseVersion,counts.rows,counts.provinces,counts.postalCodes]);
+  if(Number(v.rows)!==counts.rows||Number(v.provinces)!==counts.provinces||Number(v.postal_codes)!==counts.postalCodes||Number(compact.codes)!==counts.postalCodes||Number(compact.rows)!==counts.rows)throw Error('Imported coverage mismatch');
+  if(regional)await db.query("INSERT INTO public.rticore_postal_regional_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'regional_ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[releaseVersion,counts.rows,counts.provinces,counts.postalCodes]);
+  else await db.query("INSERT INTO rticore_postal_import_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[releaseVersion,counts.rows,counts.provinces,counts.postalCodes]);
   await db.query('COMMIT');
   console.log(JSON.stringify({result:scope+'-import-committed',...counts,checksum,crosswalkHash,releaseVersion,excluded}));
  }catch(e){await db.query('ROLLBACK');throw e;}finally{await db.end();}
