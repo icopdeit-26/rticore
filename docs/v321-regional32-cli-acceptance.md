@@ -1,0 +1,5 @@
+# V32.1 — Regional32 CLI acceptance
+
+The owner approved use of the existing source for the 32-province phased rollout; see issue #126 comment 7650905995. This is internal source acceptance, not independent rights assurance or approval to bypass production change controls.
+
+Adds CI-only disposable PostgreSQL 16 and 18 fixture with a one-day trusted self-signed certificate and IP SAN. The exact Node staging importer runs against the pinned CSV and a loopback-only endpoint with strict TLS. The acceptance verifier checks TLS, database identity, row counts, exact province set, JSON lookup field parity, source versions, separate regional marker, national marker absent and sample lookups. A second importer execution must fail and the verification must pass again. No production data or secrets are used. CI test fixture derives from existing postal table constraints (SQLite JSON check translated to PostgreSQL); this is not authenticated Hostinger staging or production backup/restore proof. The actual protected staging and production workflow must still be run by an authorized operator after backup, staging acceptance, and approval.
