@@ -13,7 +13,7 @@ const adapters=[
 ];
 function fixture(prior){
  const calls=[];let released=false,discard;
- const client={async query(sql){calls.push(sql);if(sql.includes('current_setting'))return {rows:[prior]};if(sql.includes('rticore_iam_sessions'))return {rows:[actor]};return {rows:[],rowCount:1};},release(error){released=true;discard=error;}};
+ const client={async query(sql){calls.push(sql);if(sql.includes('current_setting'))return {rows:[prior]};if(sql.includes('rticore_iam_sessions'))return {rows:[actor]};return {rows:[],rowCount:1,command:sql.split(' ')[0]};},release(error){released=true;discard=error;}};
  return {pool:{async connect(){return client;}},calls,release:()=>({released,discard})};
 }
 for(const [name,run,denied] of adapters){
@@ -42,3 +42,24 @@ for(const [name,run,denied] of adapters){
   assert.equal(f.release().discard,undefined);
  });
 }
+
+test('entity scope rejects ambiguous transaction command tags and discards the connection',async()=>{
+ const run=adapters.find(a=>a[0]==='entity')[1];
+ for(const fault of ['begin','begin-missing','commit','commit-missing','rollback','rollback-missing']){
+  const calls=[];let releases=0,discarded;
+  const pool={connect:async()=>({query:async sql=>{
+   calls.push(sql);
+   if(sql.startsWith('BEGIN'))return {rows:[],command:fault==='begin'?'UNKNOWN':fault==='begin-missing'?undefined:'BEGIN'};
+   if(sql.includes('current_setting'))return {rows:[clean]};
+   if(sql.includes('rticore_iam_sessions'))return {rows:[actor]};
+   if(sql==='SELECT 1'&&fault.startsWith('rollback'))throw Error('fixture work failed');
+   if(sql==='COMMIT')return {rows:[],command:fault==='commit'?'ROLLBACK':fault==='commit-missing'?undefined:'COMMIT'};
+   if(sql==='ROLLBACK')return {rows:[],command:fault==='rollback'?'UNKNOWN':fault==='rollback-missing'?undefined:'ROLLBACK'};
+   return {rows:[],command:'SELECT'};
+  },release:error=>{releases++;discarded=error;}})};
+  await assert.rejects(run(pool),/UNCONFIRMED|fixture work failed/);
+  assert.equal(releases,1,fault);assert.ok(discarded instanceof Error,fault);
+  assert.equal(calls.filter(q=>q==='SELECT 1').length,fault.startsWith('begin')?0:1);
+  assert.equal(calls.at(-1),'ROLLBACK');
+ }
+});

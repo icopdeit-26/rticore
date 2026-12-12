@@ -1,4 +1,4 @@
-export type BatchResult = {rows: Record<string, unknown>[]; rowCount?: number | null};
+export type BatchResult = {rows: Record<string, unknown>[]; rowCount?: number | null; command?: string};
 export type BatchClient = {query(text:string,params?:unknown[]):Promise<BatchResult>;release(error?:Error):void};
 export async function executeAtomicBatch(pool:{connect():Promise<BatchClient>},statements:{sql:string;args:unknown[]}[]):Promise<BatchResult[]>{
   const client=await pool.connect();
