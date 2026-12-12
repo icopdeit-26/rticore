@@ -9,6 +9,9 @@ on:
       - tests/indonesia-postal*.test.cjs
       - tests/indonesia-postal*.test.mjs
       - scripts/import-postal-native.mjs
+      - scripts/postal-national-identity-review.mjs
+      - scripts/ci-postal-regional32-acceptance.mjs
+      - tests/fixtures/rticore_postal_tables.sql
       - .github/workflows/rticore-postal-picker-ci.yml
   workflow_dispatch:
 permissions:
@@ -30,3 +33,72 @@ jobs:
         run: npm run postal:native:validate
       - name: TypeScript strict check
         run: npm run typecheck
+
+  regional32-native-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
+    env:
+      RTICORE_POSTAL_IMPORT_SCOPE: staging
+      RTICORE_STAGING_DATABASE_URL: postgresql://postal_ci:postal_ci_fixture@127.0.0.1:55432/rticore_postal_ci?sslmode=verify-full
+      RTICORE_POSTAL_STAGING_EXPECTED_HOST: 127.0.0.1
+      RTICORE_STAGING_EXPECTED_DATABASE: rticore_postal_ci
+      RTICORE_POSTAL_SOURCE_SHA256: 5e43dfa7dccf0b183c1c1b7a84d70cbd2462024f159b2f460a794bd2114ce44f
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Provision disposable TLS PostgreSQL fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name postal-ci -p 127.0.0.1:55432:5432 \
+            -e POSTGRES_DB=rticore_postal_ci -e POSTGRES_USER=postal_ci \
+            -e POSTGRES_PASSWORD=postal_ci_fixture postgres:${{ matrix.postgres }}
+          for i in $(seq 1 60); do
+            if docker exec postal-ci pg_isready -U postal_ci -d rticore_postal_ci >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec postal-ci pg_isready -U postal_ci -d rticore_postal_ci
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj '/CN=postal-ci' -addext 'subjectAltName=IP:127.0.0.1,DNS:localhost' \
+            -keyout "$RUNNER_TEMP/postal-ci.key" -out "$RUNNER_TEMP/postal-ci.crt"
+          docker cp "$RUNNER_TEMP/postal-ci.key" postal-ci:/tmp/postal-ci.key
+          docker cp "$RUNNER_TEMP/postal-ci.crt" postal-ci:/tmp/postal-ci.crt
+          docker exec -u root postal-ci chown postgres:postgres /tmp/postal-ci.key /tmp/postal-ci.crt
+          docker exec -u root postal-ci chmod 600 /tmp/postal-ci.key
+          docker exec postal-ci psql -v ON_ERROR_STOP=1 -U postal_ci -d rticore_postal_ci -c "ALTER SYSTEM SET ssl_cert_file='/tmp/postal-ci.crt'"
+          docker exec postal-ci psql -v ON_ERROR_STOP=1 -U postal_ci -d rticore_postal_ci -c "ALTER SYSTEM SET ssl_key_file='/tmp/postal-ci.key'"
+          docker exec postal-ci psql -v ON_ERROR_STOP=1 -U postal_ci -d rticore_postal_ci -c "ALTER SYSTEM SET ssl=on"
+          docker restart postal-ci
+          for i in $(seq 1 60); do
+            if docker exec postal-ci pg_isready -U postal_ci -d rticore_postal_ci >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec postal-ci pg_isready -U postal_ci -d rticore_postal_ci
+          sed "s/json_valid(areas_json)/jsonb_typeof(areas_json::jsonb)='array'/" tests/fixtures/rticore_postal_tables.sql |
+            docker exec -i postal-ci psql -v ON_ERROR_STOP=1 -U postal_ci -d rticore_postal_ci
+          echo "NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/postal-ci.crt" >> "$GITHUB_ENV"
+      - name: Execute exact regional staging importer (pinned dataset, verified TLS)
+        run: |
+          set -euo pipefail
+          node scripts/import-postal-native.mjs --validate-regional
+          node scripts/import-postal-native.mjs --apply-staging-regional
+          node scripts/ci-postal-regional32-acceptance.mjs
+      - name: Verify second import refuses nonempty master
+        run: |
+          set -euo pipefail
+          if node scripts/import-postal-native.mjs --apply-staging-regional; then
+            echo 'Unexpected repeat import success'
+            exit 1
+          fi
+          node scripts/ci-postal-regional32-acceptance.mjs
+      - name: Remove disposable fixture
+        if: always()
+        run: docker rm -f postal-ci || true
