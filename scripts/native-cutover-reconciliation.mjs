@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {nativeMigrationManifest} from './native-migration-manifest.mjs';
 import {auditExport} from './native-ledger-offline-audit.mjs';
-const kinds=['columns','constraint','index','trigger','routine'];
+const kinds=['columns','constraint','index','trigger','routine','table_security'];
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
 const check=(ok,code)=>{if(!ok)throw Error(code)};
 export function compareCatalog(production,rehearsal){
@@ -42,6 +42,7 @@ export async function collectCatalog(client,target){
   const {rows}=await client.query("SELECT current_database() AS db,current_user AS role,session_user AS login,current_setting('server_version_num')::int AS version,current_setting('search_path') AS search_path,current_setting('transaction_read_only') AS ro");
   const r=rows[0];check(rows.length===1&&r.db===target.database&&r.role===target.role&&r.login===target.role&&r.ro==='on','LIVE_TARGET_MISMATCH');
   const fingerprints=await client.query(readFileSync(new URL('./v249-schema-definition-fingerprints.sql',import.meta.url),'utf8'));
+  const security=await client.query(readFileSync(new URL('./v330-table-security-fingerprints.sql',import.meta.url),'utf8'));
   const scope=await client.query("SELECT count(*)::int AS scoped,count(*) FILTER(WHERE relrowsecurity)::int AS rls,count(*) FILTER(WHERE relforcerowsecurity)::int AS force_rls FROM pg_class c WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND a.attname IN ('tenant_id','legal_entity_id','source_tenant_id'))");
   const present=await client.query("SELECT to_regclass('rticore_migration_control.applied') IS NOT NULL AS ledger,to_regclass('rticore_migration_control.target') IS NOT NULL AS marker");
   let ledger=null;
@@ -51,7 +52,7 @@ export async function collectCatalog(client,target){
    ledger={observed_branch_id:target.branch,marker:marker.rows.length===1?marker.rows[0]:null,rows:receipts.rows};
   }
   await client.query('ROLLBACK');
-  return {major:Math.floor(r.version/10000),search_path:r.search_path,rows:fingerprints.rows,totalRowCount:fingerprints.rowCount,truncated:false,scope:scope.rows[0],ledger};
+  return {major:Math.floor(r.version/10000),search_path:r.search_path,rows:[...fingerprints.rows,...security.rows],totalRowCount:fingerprints.rowCount+security.rowCount,truncated:false,scope:scope.rows[0],ledger};
  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
 }
 function git(...args){return execFileSync('git',args,{maxBuffer:16*1024*1024,stdio:['ignore','pipe','ignore']});}
@@ -77,7 +78,7 @@ async function main(){
   const [a,b]=await Promise.all(clients.map((c,i)=>collectCatalog(c,[prod,stage][i])));
   const differences=compareCatalog(a,b);
   const audit=x=>x.ledger?auditExport(manifest,x.ledger,verify):{ledger_complete:false,recorded_count:0,expected_count:manifest.length,action:'native_ledger_absent_or_incomplete'};
-  console.log(JSON.stringify({scope:'catalog_and_migration_metadata_only',release_sha:head,production_scope:a.scope,rehearsal_scope:b.scope,production_ledger:audit(a),rehearsal_ledger:audit(b),differences,production_certified:false,decision:'REVIEW_REQUIRED',limitations:['operator must independently verify endpoint-to-branch mapping','not policy semantics, application data parity, recovery or authenticated UAT']},null,2));
+  console.log(JSON.stringify({scope:'catalog_and_migration_metadata_only',release_sha:head,production_scope:a.scope,rehearsal_scope:b.scope,production_ledger:audit(a),rehearsal_ledger:audit(b),differences,production_certified:false,decision:'REVIEW_REQUIRED',limitations:['operator must independently verify endpoint-to-branch mapping','not policy correctness, column grants, application data parity, recovery or authenticated UAT']},null,2));
  }finally{await Promise.allSettled(clients.map(c=>c.end()));}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(()=>{console.error('CUTOVER_RECONCILIATION_FAILED_CLOSED');process.exitCode=1;});
