@@ -215,3 +215,17 @@ test('exact recovery mode includes migration ledger and rejects ledger mismatch'
  b.query=q=>q.includes('AS schema_present')||q.includes('FROM rticore_migration_control.')?ledgerMock('present','b'.repeat(64)).query(q):bq(q);
  const result=await verifyRecovery(a,b,{compareCatalog:true});assert.equal(result.catalog.complete,true);assert.equal(result.migrationLedger.matched,false);assert.equal(result.complete,false);
 });
+
+test('native migration receipt counts accept decimal digits only',async()=>{
+ for(const n of ['0','1','43','9007199254740993']){
+  const client=ledgerMock(),query=client.query.bind(client);
+  client.query=async q=>q.includes('"applied"')?{rows:[{n,digest}]}:query(q);
+  const result=await compareRecoveryLedger(client,client);
+  assert.equal(result.matched,true);assert.equal(result.sourceReceiptCount,n);
+ }
+ for(const n of ['', '1e2', '-1', ' 1', '1.2', 'd', 43]){
+  const client=ledgerMock(),query=client.query.bind(client);
+  client.query=async q=>q.includes('"applied"')?{rows:[{n,digest}]}:query(q);
+  await assert.rejects(compareRecoveryLedger(client,client),/INVALID_NATIVE_LEDGER_DIGEST/);
+ }
+});
