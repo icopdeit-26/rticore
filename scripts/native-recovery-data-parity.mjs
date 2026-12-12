@@ -31,6 +31,28 @@ const catalogQueries={
 export function recoveryCatalogSQL(){
  return 'SELECT '+Object.entries(catalogQueries).map(([key,q])=>`(SELECT jsonb_build_object('n',count(*)::text,'digest',encode(sha256(convert_to(coalesce(string_agg(to_jsonb(x)::text,chr(10) ORDER BY to_jsonb(x)::text COLLATE "C"),''),'UTF8')),'hex')) FROM (${q}) x) AS ${key}`).join(',');
 }
+
+const ledgerPresenceSQL="SELECT to_regnamespace('rticore_migration_control') IS NOT NULL AS schema_present,to_regclass('rticore_migration_control.target') IS NOT NULL AS target_present,to_regclass('rticore_migration_control.applied') IS NOT NULL AS applied_present";
+async function recoveryLedgerSnapshot(client){
+ const {rows}=await client.query(ledgerPresenceSQL);
+ requireCondition(rows.length===1&&['schema_present','target_present','applied_present'].every(k=>typeof rows[0][k]==='boolean'),'INVALID_NATIVE_LEDGER_PRESENCE');
+ const {schema_present,target_present,applied_present}=rows[0];
+ if(!schema_present&&!target_present&&!applied_present)return {state:'absent'};
+ if(!schema_present||!target_present||!applied_present)return {state:'partial'};
+ const entries=[];
+ for(const name of ['target','applied']){
+  const {rows}=await client.query(`SELECT count(*)::text AS n,encode(sha256(convert_to(coalesce(string_agg(h,'' ORDER BY h COLLATE "C"),''),'UTF8')),'hex') AS digest FROM (SELECT encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') AS h FROM rticore_migration_control.${quoteIdent(name)} t) s`);
+  requireCondition(rows.length===1&&typeof rows[0].n==='string'&&/^\\d+$/.test(rows[0].n)&&typeof rows[0].digest==='string'&&/^[a-f0-9]{64}$/.test(rows[0].digest),'INVALID_NATIVE_LEDGER_DIGEST');
+  entries.push(rows[0]);
+ }
+ return {state:'present',entries};
+}
+export async function compareRecoveryLedger(source,target){
+ const [a,b]=await Promise.all([source,target].map(recoveryLedgerSnapshot));
+ const matched=a.state===b.state&&a.state!=='partial'&&(a.state==='absent'||a.entries.every((x,i)=>x.n===b.entries[i].n&&x.digest===b.entries[i].digest));
+ return {matched,sourceState:a.state,targetState:b.state,sourceReceiptCount:a.entries?.[1].n??null,targetReceiptCount:b.entries?.[1].n??null,ledgerCertified:false};
+}
+
 async function compareRecoveryCatalog(source,target){
  const [a,b]=await Promise.all([source,target].map(client=>client.query(recoveryCatalogSQL())));
  requireCondition(a.rows.length===1&&b.rows.length===1,'INVALID_CATALOG_RESULT');
@@ -93,8 +115,9 @@ export async function verifyRecovery(source,target,{allowAdditionalTables=false,
    else mismatch.push({table:r.name,reason:'row_count_or_digest_mismatch'});
   }
   const catalog=compareCatalog?await compareRecoveryCatalog(source,target):null;
+  const migrationLedger=compareCatalog?await compareRecoveryLedger(source,target):null;
   for(const c of clients)await c.query('COMMIT');
-  return {complete:mismatch.length===0&&(allowAdditionalTables||extra.length===0)&&(!catalog||catalog.complete),...(catalog?{catalog}:{}),sourceTables:a.rows.length,targetTables:b.rows.length,matched,sourceRecords:records.toString(),nonemptyTables:nonempty,additionalTables:extra,mismatch};
+  return {complete:mismatch.length===0&&(allowAdditionalTables||extra.length===0)&&(!catalog||catalog.complete)&&(!migrationLedger||migrationLedger.matched),...(catalog?{catalog,migrationLedger}:{}),sourceTables:a.rows.length,targetTables:b.rows.length,matched,sourceRecords:records.toString(),nonemptyTables:nonempty,additionalTables:extra,mismatch};
  }catch(e){await Promise.allSettled(clients.map(c=>c.query('ROLLBACK')));throw e;}
 }
 function endpoint(prefix){
