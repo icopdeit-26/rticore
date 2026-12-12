@@ -28,3 +28,29 @@ test('missing provenance verifier and malformed exports are rejected',()=>{
  assert.throws(()=>auditExport(manifest,snap(rows)),/INVALID_LEDGER_EXPORT/);
  assert.throws(()=>auditExport(manifest,{...snap(rows),observed_branch_id:'production'},verify),/INVALID_LEDGER_EXPORT/);
 });
+
+test('valid suffix is order-invalid but never eligible for backfill or replay',()=>{
+ const result=auditExport(manifest,snap(rows.slice(1)),verify);
+ assert.deepEqual(result.content_invalid,[]);
+ assert.deepEqual(result.order_invalid,paths.slice(1));
+ assert.equal(result.next,paths[0]);assert.equal(result.next_replay_path,null);
+ assert.equal(result.replay_eligible,false);
+ assert.deepEqual(result.blockers,['RECEIPT_ORDER_INVALID']);
+});
+test('only a clean ordered prefix on a matching isolated marker is eligible for next migration review',()=>{
+ const r=auditExport(manifest,snap(rows.slice(0,1)),verify);
+ assert.equal(r.replay_eligible,true);assert.equal(r.next_replay_path,paths[1]);
+ assert.equal(r.production_certified,false);assert.deepEqual(r.blockers,[]);
+ assert.equal(auditExport(manifest,snap(rows),verify).replay_eligible,false);
+ const wrong=auditExport(manifest,snap([],{...marker,branch_id:'br-other'}),verify);
+ assert.equal(wrong.replay_eligible,false);assert.deepEqual(wrong.blockers,['TARGET_MARKER_MISMATCH']);
+});
+test('bad checksums, duplicate rows and source provenance are content blockers',()=>{
+ for(const invalid of [[{...rows[0],sha256:'f'.repeat(64)}],[rows[0],rows[0]]]){
+  const r=auditExport(manifest,snap(invalid),verify);
+  assert.deepEqual(r.content_invalid,[paths[0]]);
+  assert.equal(r.next_replay_path,null);
+  assert.ok(r.blockers.includes('RECEIPT_CONTENT_OR_PROVENANCE_INVALID'));
+ }
+ assert.equal(auditExport(manifest,snap(rows.slice(0,1)),()=>false).replay_eligible,false);
+});
