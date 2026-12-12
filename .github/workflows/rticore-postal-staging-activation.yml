@@ -28,6 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run postal:native:validate
+      - run: node scripts/import-postal-native.mjs --validate-regional
       - run: npm run test:postal
   import-staging:
     if: github.ref == 'refs/heads/main' && (inputs.operation == 'import-staging' || inputs.operation == 'import-staging-regional')
@@ -52,5 +53,6 @@ jobs:
           REQUESTED_OPERATION: ${{ inputs.operation }}
         run: |
           if [ "$REQUESTED_OPERATION" = import-staging-regional ]; then
+            node scripts/postal-regional-target-preflight.mjs
             node scripts/import-postal-native.mjs --apply-staging-regional
           else npm run postal:native:import-staging; fi
