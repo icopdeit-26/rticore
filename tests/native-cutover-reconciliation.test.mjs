@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {compareCatalog,endpointConfig,collectCatalog} from '../scripts/native-cutover-reconciliation.mjs';
 import {nativeMigrationManifest} from '../scripts/native-migration-manifest.mjs';
-const kinds=['columns','constraint','index','trigger','routine'];
+const kinds=['columns','constraint','index','trigger','routine','table_security'];
 const row=(kind,id=1,fp=2)=>({kind,identity_hash:String(id).repeat(64),fingerprint:String(fp).repeat(64)});
 const snap=rows=>({major:18,search_path:'public',rows,totalRowCount:rows.length,truncated:false});
 test('catalog identifies missing, extra and changed separately without conflating identity',()=>{
@@ -35,4 +35,27 @@ test('catalog collection fails closed on wrong runtime identity without running 
  const calls=[];const client={async query(sql){calls.push(sql);return {rows:[{db:'wrong',role:'audit',login:'audit',ro:'on'}]};}};
  await assert.rejects(collectCatalog(client,{database:'expected',role:'audit'}),/LIVE_TARGET_MISMATCH/);
  assert.equal(calls.length,3);assert.equal(calls.at(-1),'ROLLBACK');
+});
+
+test('table security parity detects policy or runtime privilege drift and refuses legacy incomplete snapshots',()=>{
+ const a=kinds.map(k=>row(k)),b=kinds.map(k=>row(k));
+ b[b.length-1]=row('table_security',1,8);
+ assert.deepEqual(compareCatalog(snap(a),snap(b)).at(-1).changed,['1'.repeat(64)]);
+ assert.throws(()=>compareCatalog(snap(a.slice(0,-1)),snap(b)),/INCOMPLETE_CATALOG_KINDS/);
+});
+test('collector reads security inventory within the same read-only snapshot and rolls back',async()=>{
+ const calls=[];const client={async query(sql){
+  calls.push(sql);
+  if(sql.startsWith('SELECT current_database'))return {rows:[{db:'db',role:'audit',login:'audit',version:180000,search_path:'public',ro:'on'}]};
+  if(sql.includes('WITH defs AS'))return {rows:kinds.slice(0,-1).map(k=>row(k)),rowCount:5};
+  if(sql.includes('WITH security_defs AS'))return {rows:[row('table_security')],rowCount:1};
+  if(sql.includes('AS scoped'))return {rows:[{scoped:1,rls:0,force_rls:0}]};
+  if(sql.includes('to_regclass'))return {rows:[{ledger:false,marker:false}]};
+  return {rows:[]};
+ }};
+ const snapshot=await collectCatalog(client,{database:'db',role:'audit'});
+ assert.equal(snapshot.totalRowCount,6);
+ assert.equal(compareCatalog(snapshot,snapshot).at(-1).changed.length,0);
+ assert.equal(calls[0],'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+ assert.equal(calls.at(-1),'ROLLBACK');
 });
