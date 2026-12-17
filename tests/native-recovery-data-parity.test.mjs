@@ -9,7 +9,7 @@ function mock(rows=[row],d=digest,n='2'){
  if(q.includes('AS schema_present'))return {rows:[{schema_present:false,target_present:false,applied_present:false}]};
  if(q.includes('jsonb_agg'))return {rows};
  if(q.includes('string_agg'))return {rows:[{n,digest:d}]};
- return {rows:[]};}};
+ return {rows:[],command:q.startsWith('BEGIN')?'BEGIN':q};}};
 }
 test('identical data and columns, read-only snapshots and no digest output',async()=>{
  const a=mock(),b=mock();const r=await verifyRecovery(a,b);
@@ -227,5 +227,31 @@ test('native migration receipt counts accept decimal digits only',async()=>{
   const client=ledgerMock(),query=client.query.bind(client);
   client.query=async q=>q.includes('"applied"')?{rows:[{n,digest}]}:query(q);
   await assert.rejects(compareRecoveryLedger(client,client),/INVALID_NATIVE_LEDGER_DIGEST/);
+ }
+});
+
+test('recovery refuses duplicate or malformed table and column inventory',async()=>{
+ for(const inventory of [[row,row],[{name:'example',columns:[['id','text'],['id','text']]}],[{name:'example',columns:[]}],[{name:'example',columns:[['id',null]]}]]){
+  const a=mock(inventory),b=mock();
+  await assert.rejects(verifyRecovery(a,b),/INVALID_PUBLIC_INVENTORY/);
+  assert.equal(a.commands.at(-1),'ROLLBACK');
+ }
+ const a=mock();
+ await assert.rejects(verifyRecovery(a,a),/DISTINCT_RECOVERY_CLIENTS_REQUIRED/);
+});
+test('recovery requires typed digest counts and confirmed transaction boundaries',async()=>{
+ for(const n of [2,'-1','1e2','']){
+  await assert.rejects(verifyRecovery(mock([row],digest,n),mock()),/INVALID_DIGEST_RESULT/);
+ }
+ for(const fault of ['BEGIN','COMMIT','disconnect']){
+  const a=mock(),b=mock(),query=b.query.bind(b);
+  b.query=async q=>{
+   if(fault==='BEGIN'&&q.startsWith('BEGIN'))return {command:'UNKNOWN'};
+   if(fault==='COMMIT'&&q==='COMMIT')return {command:'ROLLBACK'};
+   if(fault==='disconnect'&&q==='COMMIT')throw Error('connection lost');
+   return query(q);
+  };
+  await assert.rejects(verifyRecovery(a,b),/RECOVERY_TRANSACTION_UNCONFIRMED|connection lost/);
+  assert.equal(a.commands.at(-1),'ROLLBACK');assert.equal(b.commands.at(-1),'ROLLBACK');
  }
 });
