@@ -83,12 +83,33 @@ async function compareRecoveryCatalog(source,target){
  sequences.matched=sequences.matched&&sequenceStateMatched&&BigInt(sequences.sourceCount)===BigInt(sourceStates.size)&&BigInt(sequences.targetCount)===BigInt(targetStates.size);
  return {complete:results.every(x=>x.matched),categories:results};
 }
+function validateRecoveryInventory(result){
+ requireCondition(Array.isArray(result?.rows)&&result.rows.length>0,'EMPTY_PUBLIC_INVENTORY');
+ const seen=new Set();
+ for(const row of result.rows){
+  requireCondition(typeof row?.name==='string'&&row.name.length>0&&!seen.has(row.name)&&Array.isArray(row.columns)&&row.columns.length>0,'INVALID_PUBLIC_INVENTORY');
+  seen.add(row.name);
+  const columns=new Set();
+  for(const column of row.columns){
+   requireCondition(Array.isArray(column)&&column.length===2&&column.every(v=>typeof v==='string'&&v.length>0)&&!columns.has(column[0]),'INVALID_PUBLIC_INVENTORY');
+   columns.add(column[0]);
+  }
+ }
+}
+function validDataDigest(row){
+ return typeof row?.n==='string'&&/^\d+$/.test(row.n)&&typeof row.digest==='string'&&/^[a-f0-9]{64}$/.test(row.digest);
+}
+async function confirmRecoveryBoundary(client,statement,expected){
+ const result=await client.query(statement);
+ requireCondition(result?.command===expected,'RECOVERY_TRANSACTION_UNCONFIRMED_'+expected);
+}
 export async function verifyRecovery(source,target,{allowAdditionalTables=false,compareCatalog=false}={}){
+ requireCondition(source!==target,'DISTINCT_RECOVERY_CLIENTS_REQUIRED');
  requireCondition(!(allowAdditionalTables&&compareCatalog),'CATALOG_REQUIRES_EXACT_MODE');
  const clients=[source,target];
  try{
   for(const c of clients){
-   await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   await confirmRecoveryBoundary(c,'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY','BEGIN');
    await c.query('SET LOCAL row_security=off');
    // Canonicalize session-dependent PostgreSQL JSON representations before hashing.
    await c.query("SET LOCAL search_path = pg_catalog");
@@ -101,7 +122,7 @@ export async function verifyRecovery(source,target,{allowAdditionalTables=false,
    await c.query("SET LOCAL statement_timeout='120s'");
   }
   const [a,b]=await Promise.all(clients.map(c=>c.query(inventorySQL)));
-  requireCondition(a.rows.length>0&&b.rows.length>0,'EMPTY_PUBLIC_INVENTORY');
+  validateRecoveryInventory(a);validateRecoveryInventory(b);
   const map=new Map(b.rows.map(r=>[r.name,r]));
   const extra=b.rows.filter(r=>!a.rows.some(x=>x.name===r.name)).map(r=>r.name);
   const mismatch=[];let matched=0,records=0n,nonempty=0;
@@ -109,14 +130,14 @@ export async function verifyRecovery(source,target,{allowAdditionalTables=false,
    const t=map.get(r.name);
    if(!t||JSON.stringify(r.columns)!==JSON.stringify(t.columns)){mismatch.push({table:r.name,reason:'missing_or_column_type_mismatch'});continue;}
    const [x,y]=await Promise.all(clients.map(c=>c.query(recoveryDigestSQL(r.name))));
-   requireCondition(x.rows.length===1&&y.rows.length===1&&/^\d+$/.test(x.rows[0].n)&&/^\d+$/.test(y.rows[0].n)&&/^[a-f0-9]{64}$/.test(x.rows[0].digest)&&/^[a-f0-9]{64}$/.test(y.rows[0].digest),'INVALID_DIGEST_RESULT');
+   requireCondition(x.rows.length===1&&y.rows.length===1&&validDataDigest(x.rows[0])&&validDataDigest(y.rows[0]),'INVALID_DIGEST_RESULT');
    const n=BigInt(x.rows[0].n);records+=n;if(n>0n)nonempty++;
    if(x.rows[0].n===y.rows[0].n&&x.rows[0].digest===y.rows[0].digest)matched++;
    else mismatch.push({table:r.name,reason:'row_count_or_digest_mismatch'});
   }
   const catalog=compareCatalog?await compareRecoveryCatalog(source,target):null;
   const migrationLedger=compareCatalog?await compareRecoveryLedger(source,target):null;
-  for(const c of clients)await c.query('COMMIT');
+  for(const c of clients)await confirmRecoveryBoundary(c,'COMMIT','COMMIT');
   return {complete:mismatch.length===0&&(allowAdditionalTables||extra.length===0)&&(!catalog||catalog.complete)&&(!migrationLedger||migrationLedger.matched),...(catalog?{catalog,migrationLedger}:{}),sourceTables:a.rows.length,targetTables:b.rows.length,matched,sourceRecords:records.toString(),nonemptyTables:nonempty,additionalTables:extra,mismatch};
  }catch(e){await Promise.allSettled(clients.map(c=>c.query('ROLLBACK')));throw e;}
 }
