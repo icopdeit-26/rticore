@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {nativeMigrationManifest} from '../scripts/native-migration-manifest.mjs';
-import {migrationIdentity,migrationBody,stagingConfig,compareLedger,applyReviewedMigration} from '../scripts/native-migration-ledger.mjs';
+import {migrationIdentity,migrationBody,stagingConfig,compareLedger,applyReviewedMigration,readLedger} from '../scripts/native-migration-ledger.mjs';
 const manifest=nativeMigrationManifest();
 test('all reviewed native migration files have supported transaction envelopes',()=>{
   assert.equal(manifest.length,43);
@@ -33,7 +33,7 @@ test('staging endpoint identity and verified TLS mandatory',()=>{
 test('migration failure rolls back; success records only after SQL execution',async()=>{
   const bytes=Buffer.from('BEGIN; SELECT 1; COMMIT;'),sha256=createHash('sha256').update(bytes).digest('hex'),path=manifest[0].path;
   for(const fail of [true,false]){
-    const calls=[],client={query:async(q)=>{calls.push(q);if(q.includes('FROM rticore_migration_control.target'))return {rows:[{db:'db',role:'owner',login:'owner',schema_owner:'owner',owned_tables:2,branch_id:'br-test',scope:'isolated_staging'}]};if(q.startsWith('SELECT stream'))return {rows:[]};if(q.trim()==='SELECT 1;'&&fail)throw Error('injected');return {rows:[]};}};
+    const calls=[],client={query:async(q)=>{calls.push(q);if(q.includes('FROM rticore_migration_control.target'))return {rows:[{db:'db',role:'owner',login:'owner',schema_owner:'owner',owned_tables:2,branch_id:'br-test',scope:'isolated_staging'}]};if(q.startsWith('SELECT stream'))return {rows:[]};if(q.trim()==='SELECT 1;'&&fail)throw Error('injected');return {rows:[],command:q.startsWith('BEGIN')?'BEGIN':q.startsWith('INSERT INTO')?'INSERT':q,rowCount:q.startsWith('INSERT INTO')?1:0};}};
     const promise=applyReviewedMigration(client,{target:{database:'db',branch:'br-test',owner:'owner',sourceSha:'a'.repeat(40),verifySource:()=>true},manifest:[{path,sha256}],path,expectedSha:sha256,sourceSha:'a'.repeat(40),bytes});
     if(fail){await assert.rejects(promise);assert.equal(calls.at(-1),'ROLLBACK');assert.ok(!calls.some(q=>q.startsWith('INSERT INTO')));}
     else{assert.equal((await promise).status,'applied');assert.ok(calls.findIndex(q=>q.startsWith('INSERT INTO'))>calls.findIndex(q=>q.trim()==='SELECT 1;'));assert.equal(calls.at(-1),'COMMIT');}
@@ -51,7 +51,7 @@ test('ordered manifest prefix rejects skipped migrations and unverified historic
 test('runner rejects out-of-order and wrong owner before executing migration body',async()=>{
  const bytes=Buffer.from('SELECT 1;'),sha256=createHash('sha256').update(bytes).digest('hex'),path=manifest[1].path;
  for(const owner of ['owner','different']){
-  const calls=[],client={query:async(q)=>{calls.push(q);if(q.includes('FROM rticore_migration_control.target'))return {rows:[{db:'db',role:'owner',login:'owner',schema_owner:'owner',owned_tables:2,branch_id:'br-test',scope:'isolated_staging'}]};return {rows:[]};}};
+  const calls=[],client={query:async(q)=>{calls.push(q);if(q.includes('FROM rticore_migration_control.target'))return {rows:[{db:'db',role:'owner',login:'owner',schema_owner:'owner',owned_tables:2,branch_id:'br-test',scope:'isolated_staging'}]};return {rows:[],command:q.startsWith('BEGIN')?'BEGIN':q.startsWith('INSERT INTO')?'INSERT':q,rowCount:q.startsWith('INSERT INTO')?1:0};}};
   await assert.rejects(applyReviewedMigration(client,{target:{database:'db',branch:'br-test',owner,sourceSha:'a'.repeat(40),verifySource:()=>true},manifest:[manifest[0],{path,sha256}],path,expectedSha:sha256,sourceSha:'a'.repeat(40),bytes}),owner==='owner'?/MIGRATION_OUT_OF_ORDER/:/STAGING_MARKER_MISMATCH/);
   assert.ok(!calls.includes('SELECT 1;'));assert.equal(calls.at(-1),'ROLLBACK');
  }
@@ -71,3 +71,30 @@ test('complete ledger rejects receipts applied in reverse chronological order ac
 
 // Read-only offline ledger regression in native schema CI.
 import './native-ledger-offline-audit.test.mjs';
+
+test('migration receipt is never issued for rollback, ambiguous commit or unconfirmed insertion',async()=>{
+ const bytes=Buffer.from('SELECT 1;'),sha256=createHash('sha256').update(bytes).digest('hex'),path=manifest[0].path;
+ const target={database:'db',branch:'br-test',owner:'owner',sourceSha:'a'.repeat(40),verifySource:()=>true};
+ const entry={path,sha256},existing={...migrationIdentity(path),sha256,source_sha:target.sourceSha,applied_at:new Date()};
+ for(const scenario of ['begin','insert','commit','disconnect','existing','read']){
+  const calls=[];
+  const client={query:async q=>{
+   calls.push(q);
+   if(q.startsWith('BEGIN'))return {command:scenario==='begin'?undefined:'BEGIN'};
+   if(q.includes('FROM rticore_migration_control.target'))return {rows:[{db:'db',role:'owner',login:'owner',schema_owner:'owner',owned_tables:2,branch_id:'br-test',scope:'isolated_staging'}]};
+   if(q.startsWith('SELECT stream'))return {rows:scenario==='existing'||scenario==='read'?[existing]:[]};
+   if(q.startsWith('INSERT INTO'))return {command:'INSERT',rowCount:scenario==='insert'?0:1};
+   if(q==='COMMIT'){
+    if(scenario==='disconnect')throw Error('connection lost');
+    return {command:['commit','existing','read'].includes(scenario)?'ROLLBACK':'COMMIT'};
+   }
+   return {command:q,rows:[]};
+  }};
+  const operation=scenario==='read'?readLedger(client,target,[entry]):applyReviewedMigration(client,{target,manifest:[entry],path,expectedSha:sha256,sourceSha:target.sourceSha,bytes});
+  await assert.rejects(operation,/MIGRATION_(TRANSACTION_UNCONFIRMED|RECEIPT_INSERT_UNCONFIRMED)|connection lost/);
+  assert.equal(calls.at(-1),'ROLLBACK');
+  if(scenario==='begin')assert.ok(!calls.includes('SELECT 1;'));
+  if(scenario==='insert')assert.ok(!calls.includes('COMMIT'));
+  if(scenario==='existing'||scenario==='read')assert.ok(!calls.includes('SELECT 1;'));
+ }
+});
