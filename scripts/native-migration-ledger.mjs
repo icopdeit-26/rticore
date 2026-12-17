@@ -88,29 +88,41 @@ async function verifyTarget(client,target){
   fail(rows.length===1&&rows[0].db===target.database&&rows[0].branch_id===target.branch&&rows[0].scope==='isolated_staging'&&target.owner&&target.owner!=='rticore_app'&&rows[0].role===target.owner&&rows[0].login===target.owner&&rows[0].schema_owner===target.owner&&rows[0].owned_tables===2,'STAGING_MARKER_MISMATCH');
 }
 const listSql='SELECT stream,path,version,sha256,source_sha,applied_at FROM rticore_migration_control.applied ORDER BY stream,version';
+// A COMMIT can return ROLLBACK, and a lost connection can leave the outcome unknown.
+ // Never return an applied/already_recorded result in either case.
+export async function confirmMigrationBoundary(client,statement,expected){
+  const result=await client.query(statement);
+  fail(result?.command===expected,'MIGRATION_TRANSACTION_UNCONFIRMED_'+expected);
+}
 export async function readLedger(client,target,manifest){
-  await client.query('BEGIN READ ONLY');
-  try{await verifyTarget(client,target);const {rows}=await client.query(listSql);const result=compareLedger(manifest,rows,target.verifySource);await client.query('COMMIT');return result;}catch(e){await client.query('ROLLBACK');throw e;}
+  try{
+    await confirmMigrationBoundary(client,'BEGIN READ ONLY','BEGIN');
+    await verifyTarget(client,target);
+    const {rows}=await client.query(listSql);
+    const result=compareLedger(manifest,rows,target.verifySource);
+    await confirmMigrationBoundary(client,'COMMIT','COMMIT');return result;
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
 }
 export async function applyReviewedMigration(client,{target,manifest,path,expectedSha,sourceSha,bytes}){
   const id=migrationIdentity(path),entry=manifest.find(x=>x.path===path);
   fail(entry&&entry.sha256===expectedSha&&digest(bytes)===expectedSha&&/^[a-f0-9]{40}$/.test(sourceSha)&&sourceSha===target.sourceSha&&typeof target.verifySource==='function'&&target.verifySource({path,sha256:expectedSha,source_sha:sourceSha}),'MIGRATION_SOURCE_MISMATCH');
   const body=migrationBody(bytes.toString('utf8'));
-  await client.query('BEGIN');
   try{
+    await confirmMigrationBoundary(client,'BEGIN','BEGIN');
     await verifyTarget(client,target);
     await client.query("SELECT pg_advisory_xact_lock(hashtext('rticore-native-migration-ledger-v1'))");
     await client.query("SET LOCAL search_path = public, pg_catalog");
     await client.query("SET LOCAL standard_conforming_strings = on");
     const {rows}=await client.query(listSql);
     const audit=compareLedger(manifest,rows,target.verifySource);fail(audit.invalid.length===0,'MIGRATION_LEDGER_DRIFT');
-    if(rows.some(r=>r.path===path)){await client.query('COMMIT');return {path,status:'already_recorded'};}
+    if(rows.some(r=>r.path===path)){await confirmMigrationBoundary(client,'COMMIT','COMMIT');return {path,status:'already_recorded'};}
     fail(audit.next===path,'MIGRATION_OUT_OF_ORDER');
     // Explicit per-file replay only. No backfill or object-presence inference.
     await client.query(body);
-    await client.query('INSERT INTO rticore_migration_control.applied(stream,path,version,sha256,source_sha) VALUES($1,$2,$3,$4,$5)',[id.stream,id.path,id.version,expectedSha,sourceSha]);
-    await client.query('COMMIT');return {path,status:'applied',sha256:expectedSha};
-  }catch(e){await client.query('ROLLBACK');throw e;}
+    const receipt=await client.query('INSERT INTO rticore_migration_control.applied(stream,path,version,sha256,source_sha) VALUES($1,$2,$3,$4,$5)',[id.stream,id.path,id.version,expectedSha,sourceSha]);
+    fail(receipt?.command==='INSERT'&&receipt.rowCount===1,'MIGRATION_RECEIPT_INSERT_UNCONFIRMED');
+    await confirmMigrationBoundary(client,'COMMIT','COMMIT');return {path,status:'applied',sha256:expectedSha};
+  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
 }
 async function main(){
   const target=stagingConfig(process.env);
