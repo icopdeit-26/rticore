@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {compareCatalog,endpointConfig,collectCatalog,ledgerPresence,cutoverBlockers} from '../scripts/native-cutover-reconciliation.mjs';
+import {compareCatalog,endpointConfig,collectCatalog,ledgerPresence,cutoverBlockers,buildScopedReview} from '../scripts/native-cutover-reconciliation.mjs';
 import {nativeMigrationManifest} from '../scripts/native-migration-manifest.mjs';
 const kinds=['columns','constraint','index','trigger','routine','table_security'];
 const row=(kind,id=1,fp=2)=>({kind,identity_hash:String(id).repeat(64),fingerprint:String(fp).repeat(64)});
@@ -50,6 +50,7 @@ test('collector reads security inventory within the same read-only snapshot and 
   if(sql.includes('WITH defs AS'))return {rows:kinds.slice(0,-1).map(k=>row(k)),rowCount:5};
   if(sql.includes('WITH security_defs AS'))return {rows:[row('table_security')],rowCount:1};
   if(sql.includes('AS scoped'))return {rows:[{scoped:1,rls:0,force_rls:0}]};
+  if(sql.includes('AS scope_columns'))return {rows:[{table_name:'fixture',scope_columns:['tenant_id'],rls:false,forced:false,policy_count:0,public_policy_count:0}]};
   if(sql.includes('to_regclass'))return {rows:[{ledger:false,marker:false}]};
   return {rows:[]};
  }};
@@ -81,4 +82,29 @@ test('cutover gate holds missing, partial or unverified receipts, scope gaps and
  assert.ok(cutoverBlockers({...base,differences:diff.map((d,i)=>i?d:{...d,changed:['fingerprint']})}).blockers.includes('CATALOG_DRIFT_REVIEW'));
  assert.throws(()=>cutoverBlockers({...base,production:{...clean,scope:{scoped:1,rls:2,force_rls:1}}}),/INVALID_SCOPE_COUNTS/);
  assert.throws(()=>cutoverBlockers({...base,differences:diff.slice(1)}),/INVALID_DIFFERENCES/);
+});
+
+const scopedRow=(table,options={})=>({table_name:table,scope_columns:['tenant_id'],rls:true,forced:true,policy_count:1,public_policy_count:0,...options});
+const scopedSnapshot=rows=>({scopedInventory:rows,scope:{scoped:rows.length,rls:rows.filter(x=>x.rls).length,force_rls:rows.filter(x=>x.forced).length}});
+test('scoped review separates absent tables, scope drift and policy metadata from policy certification',()=>{
+ const p=scopedSnapshot([scopedRow('shared',{rls:false,forced:false,policy_count:0}),scopedRow('prod_only'),scopedRow('clean')]);
+ const s=scopedSnapshot([scopedRow('shared',{scope_columns:['tenant_id','legal_entity_id'],public_policy_count:1}),scopedRow('stage_only'),scopedRow('clean')]);
+ const result=buildScopedReview(p,s);
+ assert.equal(result.productionCandidates,3);assert.equal(result.rehearsalCandidates,3);assert.equal(result.reviewRequired,3);
+ assert.deepEqual(result.rows.find(x=>x.table==='clean').flags,[]);
+ assert.ok(result.rows.find(x=>x.table==='shared').flags.includes('SCOPE_COLUMN_DRIFT'));
+ assert.ok(result.rows.find(x=>x.table==='shared').flags.includes('PRODUCTION_NO_POLICY'));
+ assert.ok(result.rows.find(x=>x.table==='shared').flags.includes('REHEARSAL_PUBLIC_POLICY_REVIEW'));
+ assert.ok(result.rows.find(x=>x.table==='shared').flags.includes('POLICY_METADATA_DRIFT'));
+ assert.ok(result.rows.find(x=>x.table==='prod_only').flags.includes('PRODUCTION_ONLY_SCOPE_CANDIDATE'));
+ assert.ok(result.rows.find(x=>x.table==='stage_only').flags.includes('REHEARSAL_ONLY_SCOPE_CANDIDATE'));
+ assert.equal(result.policyCorrectnessCertified,false);
+});
+test('scoped review refuses duplicate, inconsistent or malformed metadata',()=>{
+ const row=scopedRow('x'),good=scopedSnapshot([row]);
+ for(const bad of [scopedSnapshot([row,row]),scopedSnapshot([scopedRow('x',{public_policy_count:2})]),scopedSnapshot([scopedRow('x',{scope_columns:['unknown']})]),scopedSnapshot([scopedRow('x',{scope_columns:['tenant_id','tenant_id']})])]){
+  assert.throws(()=>buildScopedReview(bad,good),/INVALID_SCOPED_INVENTORY/);
+ }
+ assert.throws(()=>buildScopedReview({...good,scope:{...good.scope,scoped:2}},good),/INCOMPLETE_SCOPED_INVENTORY/);
+ assert.throws(()=>buildScopedReview({...good,scope:{...good.scope,rls:0}},good),/SCOPED_INVENTORY_COUNT_MISMATCH/);
 });
