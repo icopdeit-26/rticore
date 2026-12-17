@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {parsePostalCSV,source,version,resolveImportTarget,verifiedSourceSHA256,assertCanonicalProductionCodes,applyApprovedCrosswalk} from '../scripts/import-postal-native.mjs';
+import {parsePostalCSV,source,version,resolveImportTarget,verifiedSourceSHA256,assertCanonicalProductionCodes,applyApprovedCrosswalk,confirmPostalTransaction} from '../scripts/import-postal-native.mjs';
 test('source is immutable and incomplete CSV fails closed',()=>{
  assert.ok(source.includes(version));
  assert.throws(()=>parsePostalCSV('kode_wilayah,kode_pos\n123,40111\n'));
@@ -107,3 +107,16 @@ test('national identity audit detects equal-count substitutions, type errors and
 
 import {selectRegional32,regional32Provinces} from '../scripts/import-postal-native.mjs';
 test('regional32 explicitly excludes all six Papua provinces and rejects incomplete coverage',()=>{assert.equal(regional32Provinces.length,32);for(const code of ['91','92','93','94','95','96'])assert.ok(!regional32Provinces.includes(code));assert.throws(()=>selectRegional32([]),/coverage/);});
+
+test('postal transaction boundary refuses rollback, missing tags and ambiguous errors',async()=>{
+ const seen=[];
+ const db={query:async command=>{seen.push(command);return {command};}};
+ await confirmPostalTransaction(db,'BEGIN');
+ await confirmPostalTransaction(db,'COMMIT');
+ assert.deepEqual(seen,['BEGIN','COMMIT']);
+ await assert.rejects(confirmPostalTransaction({query:async()=>({command:'ROLLBACK'})},'COMMIT'),/Unconfirmed postal transaction COMMIT/);
+ await assert.rejects(confirmPostalTransaction({query:async()=>({})},'BEGIN'),/Unconfirmed postal transaction BEGIN/);
+ await assert.rejects(confirmPostalTransaction({query:async()=>undefined},'COMMIT'),/Unconfirmed/);
+ await assert.rejects(confirmPostalTransaction({query:async()=>{throw Error('connection lost')}},'COMMIT'),/connection lost/);
+ await assert.rejects(confirmPostalTransaction(db,'ROLLBACK'),/Unsupported/);
+});

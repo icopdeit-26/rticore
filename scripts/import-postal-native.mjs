@@ -111,6 +111,13 @@ export function selectRegional32(rows){
  if(selected.length!==76365||new Set(selected.map(r=>r[0])).size!==76365||new Set(selected.map(r=>r[1])).size!==9790||JSON.stringify(provinces)!==JSON.stringify(regional32Provinces)||selected.some(r=>r[0][9]!== (r[9]==='Kelurahan'?'1':'2')))throw Error('Regional32 coverage mismatch');
  return selected;
 }
+// PostgreSQL may return ROLLBACK in response to COMMIT on a failed transaction.
+ // Never issue a successful import receipt without an explicit COMMIT tag.
+export async function confirmPostalTransaction(db,command){
+ if(!['BEGIN','COMMIT'].includes(command))throw Error('Unsupported postal transaction boundary');
+ const result=await db.query(command);
+ if(result?.command!==command)throw Error('Unconfirmed postal transaction '+command+'; reconcile target before retry');
+}
 export async function main(){
  const args=process.argv.slice(2);
  if(args.length>1||args.some(a=>!['--apply-staging','--apply-production','--validate-crosswalk','--apply-staging-crosswalk','--apply-staging-regional','--apply-production-regional','--validate-regional'].includes(a)))throw Error('Unknown or conflicting option');
@@ -153,7 +160,8 @@ export async function main(){
  const cols=['region_code','postal_code','province_code','province_name','regency_code','regency_name','district_code','district_name','village_name','village_kind','source_version'];
  await db.connect();
  try{
-  await db.query('BEGIN');
+  await confirmPostalTransaction(db,'BEGIN');
+  await db.query('SET LOCAL search_path = pg_catalog, public');
   await db.query("SET LOCAL statement_timeout='120s'");
   await db.query("SET LOCAL lock_timeout='5s'");
   const identity=await db.query('SELECT current_database() AS name');
@@ -163,7 +171,7 @@ export async function main(){
   if(Object.values(before.rows[0]).some(v=>Number(v)!==0))throw Error('Nonempty master: no overwrite; reviewed refresh procedure required');
   if(regional){
    // Separate marker; never weaken the existing national readiness constraints.
-   await db.query("CREATE TABLE IF NOT EXISTS public.rticore_postal_regional_state(singleton integer PRIMARY KEY CHECK(singleton=1),status text NOT NULL CHECK(status='regional_ready'),source_version text NOT NULL CHECK(source_version='33d362f827030606ab15a4f29a42c22c2eba3c7b:regional32'),row_count integer NOT NULL CHECK(row_count=76365),province_count integer NOT NULL CHECK(province_count=32),postal_count integer NOT NULL CHECK(postal_count=9790),verified_at text NOT NULL)");
+   await db.query("CREATE TABLE public.rticore_postal_regional_state(singleton integer PRIMARY KEY CHECK(singleton=1),status text NOT NULL CHECK(status='regional_ready'),source_version text NOT NULL CHECK(source_version='33d362f827030606ab15a4f29a42c22c2eba3c7b:regional32'),row_count integer NOT NULL CHECK(row_count=76365),province_count integer NOT NULL CHECK(province_count=32),postal_count integer NOT NULL CHECK(postal_count=9790),verified_at text NOT NULL)");
    await db.query('LOCK TABLE public.rticore_postal_regional_state IN SHARE ROW EXCLUSIVE MODE');
    if((await db.query('SELECT 1 FROM public.rticore_postal_regional_state LIMIT 1')).rows.length)throw Error('Regional master already initialized');
    if(scope==='production')await db.query('GRANT SELECT ON public.rticore_postal_regional_state TO rticore_app');
@@ -181,8 +189,8 @@ export async function main(){
   if(Number(v.rows)!==counts.rows||Number(v.provinces)!==counts.provinces||Number(v.postal_codes)!==counts.postalCodes||Number(compact.codes)!==counts.postalCodes||Number(compact.rows)!==counts.rows)throw Error('Imported coverage mismatch');
   if(regional)await db.query("INSERT INTO public.rticore_postal_regional_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'regional_ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[releaseVersion,counts.rows,counts.provinces,counts.postalCodes]);
   else await db.query("INSERT INTO rticore_postal_import_state(singleton,status,source_version,row_count,province_count,postal_count,verified_at) VALUES(1,'ready',$1,$2,$3,$4,CURRENT_TIMESTAMP::text)",[releaseVersion,counts.rows,counts.provinces,counts.postalCodes]);
-  await db.query('COMMIT');
+  await confirmPostalTransaction(db,'COMMIT');
   console.log(JSON.stringify({result:scope+'-import-committed',...counts,checksum,crosswalkHash,releaseVersion,excluded}));
- }catch(e){await db.query('ROLLBACK');throw e;}finally{await db.end();}
+ }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{await db.end();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(e=>{console.error('Postal import failed closed; inspect privately. No success receipt issued.');process.exitCode=1;});
