@@ -36,6 +36,26 @@ export function endpointConfig(env,prefix){
  check(['postgres:','postgresql:'].includes(u.protocol)&&u.hostname===host&&u.pathname==='/'+database&&decodeURIComponent(u.username)===role&&u.password&&!u.hash&&u.searchParams.getAll('sslmode').length===1&&u.searchParams.get('sslmode')==='verify-full'&&[...u.searchParams.keys()].every(k=>k==='sslmode'),'TARGET_MISMATCH');
  u.search='';return {host,database,role,url:u.toString()};
 }
+export function ledgerPresence(row){
+ check(row&&typeof row.ledger==='boolean'&&typeof row.marker==='boolean','INVALID_LEDGER_PRESENCE');
+ return row.ledger&&row.marker?'present':row.ledger||row.marker?'partial':'absent';
+}
+export function cutoverBlockers({production,rehearsal,differences,productionLedger,rehearsalLedger}){
+ const blockers=[];
+ for(const [label,snapshot,ledger] of [['PRODUCTION',production,productionLedger],['REHEARSAL',rehearsal,rehearsalLedger]]){
+  check(['present','partial','absent'].includes(snapshot.ledgerState),'INVALID_LEDGER_STATE');
+  if(snapshot.ledgerState!=='present')blockers.push(label+'_LEDGER_'+snapshot.ledgerState.toUpperCase());
+  else if(ledger?.ledger_complete!==true)blockers.push(label+'_LEDGER_UNVERIFIED');
+  const s=snapshot.scope;
+  check(s&&[s.scoped,s.rls,s.force_rls].every(Number.isSafeInteger)&&s.scoped>=0&&s.force_rls>=0&&s.force_rls<=s.rls&&s.rls<=s.scoped,'INVALID_SCOPE_COUNTS');
+  // Scope detection is deliberately broad: missing coverage needs classification,
+  // not automatic ENABLE/FORCE RLS or a claim that every candidate requires RLS.
+  if(s.rls<s.scoped||s.force_rls<s.scoped)blockers.push(label+'_SCOPED_RLS_REVIEW');
+ }
+ check(Array.isArray(differences)&&differences.length===kinds.length&&kinds.every(k=>differences.filter(d=>d.kind===k).length===1),'INVALID_DIFFERENCES');
+ if(differences.some(d=>d.missing.length||d.extra.length||d.changed.length))blockers.push('CATALOG_DRIFT_REVIEW');
+ return {blockers,decision:blockers.length?'HOLD':'REVIEW_REQUIRED',production_certified:false};
+}
 export async function collectCatalog(client,target){
  await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
  try{
@@ -45,14 +65,16 @@ export async function collectCatalog(client,target){
   const security=await client.query(readFileSync(new URL('./v330-table-security-fingerprints.sql',import.meta.url),'utf8'));
   const scope=await client.query("SELECT count(*)::int AS scoped,count(*) FILTER(WHERE relrowsecurity)::int AS rls,count(*) FILTER(WHERE relforcerowsecurity)::int AS force_rls FROM pg_class c WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND a.attname IN ('tenant_id','legal_entity_id','source_tenant_id'))");
   const present=await client.query("SELECT to_regclass('rticore_migration_control.applied') IS NOT NULL AS ledger,to_regclass('rticore_migration_control.target') IS NOT NULL AS marker");
+  check(present.rows.length===1,'INVALID_LEDGER_PRESENCE');
+  const ledgerState=ledgerPresence(present.rows[0]);
   let ledger=null;
-  if(present.rows[0]?.ledger&&present.rows[0]?.marker){
+  if(ledgerState==='present'){
    const marker=await client.query('SELECT branch_id,scope FROM rticore_migration_control.target WHERE singleton');
    const receipts=await client.query('SELECT stream,path,version,sha256,source_sha,applied_at FROM rticore_migration_control.applied ORDER BY applied_at,path');
    ledger={observed_branch_id:target.branch,marker:marker.rows.length===1?marker.rows[0]:null,rows:receipts.rows};
   }
   await client.query('ROLLBACK');
-  return {major:Math.floor(r.version/10000),search_path:r.search_path,rows:[...fingerprints.rows,...security.rows],totalRowCount:fingerprints.rowCount+security.rowCount,truncated:false,scope:scope.rows[0],ledger};
+  return {major:Math.floor(r.version/10000),search_path:r.search_path,rows:[...fingerprints.rows,...security.rows],totalRowCount:fingerprints.rowCount+security.rowCount,truncated:false,scope:scope.rows[0],ledger,ledgerState};
  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
 }
 function git(...args){return execFileSync('git',args,{maxBuffer:16*1024*1024,stdio:['ignore','pipe','ignore']});}
@@ -78,7 +100,10 @@ async function main(){
   const [a,b]=await Promise.all(clients.map((c,i)=>collectCatalog(c,[prod,stage][i])));
   const differences=compareCatalog(a,b);
   const audit=x=>x.ledger?auditExport(manifest,x.ledger,verify):{ledger_complete:false,recorded_count:0,expected_count:manifest.length,action:'native_ledger_absent_or_incomplete'};
-  console.log(JSON.stringify({scope:'catalog_and_migration_metadata_only',release_sha:head,production_scope:a.scope,rehearsal_scope:b.scope,production_ledger:audit(a),rehearsal_ledger:audit(b),differences,production_certified:false,decision:'REVIEW_REQUIRED',limitations:['operator must independently verify endpoint-to-branch mapping','not policy correctness, column grants, application data parity, recovery or authenticated UAT']},null,2));
+  const productionLedger=audit(a),rehearsalLedger=audit(b);
+  const gate=cutoverBlockers({production:a,rehearsal:b,differences,productionLedger,rehearsalLedger});
+  console.log(JSON.stringify({scope:'catalog_and_migration_metadata_only',release_sha:head,production_scope:a.scope,rehearsal_scope:b.scope,production_ledger_state:a.ledgerState,rehearsal_ledger_state:b.ledgerState,production_ledger:productionLedger,rehearsal_ledger:rehearsalLedger,differences,...gate,limitations:['operator must independently verify endpoint-to-branch mapping','not policy correctness, column grants, application data parity, recovery or authenticated UAT']},null,2));
+  if(gate.decision==='HOLD')process.exitCode=2;
  }finally{await Promise.allSettled(clients.map(c=>c.end()));}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)main().catch(()=>{console.error('CUTOVER_RECONCILIATION_FAILED_CLOSED');process.exitCode=1;});

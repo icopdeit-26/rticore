@@ -38,10 +38,15 @@ jobs:
           main_sha=$(gh api "repos/$REPO/branches/main" --jq '.commit.sha')
           [[ "$main_sha" =~ ^[a-f0-9]{40}$ ]]
           main_runs=$(runs "$main_sha" push)
+          main_disposition=HOLD
+          if jq -e 'length>0 and all(.[]; .status=="completed" and .conclusion=="success")' <<< "$main_runs" >/dev/null; then
+            main_disposition=REVIEW_REQUIRED
+          fi
           {
             printf '# Continuous reconciliation (read only)\n\n'
             printf 'Main exact SHA: `%s`\n\n' "$main_sha"
             printf 'Main push CI: `%s`\n\n' "$(counts <<< "$main_runs")"
+            printf 'Main CI evidence disposition: **%s** (not production acceptance)\n\n' "$main_disposition"
             printf '| PR | Exact HEAD | CI counts | Required checks | Review | Disposition |\n'
             printf '|---|---|---|---|---|---|\n'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -58,7 +63,7 @@ jobs:
             review_state=$(jq -r '.reviewDecision // "UNKNOWN"' <<< "$review")
             case "$review_state" in APPROVED|CHANGES_REQUESTED|REVIEW_REQUIRED) ;; *) review_state=UNKNOWN;; esac
             disposition=HOLD
-            if [[ "$draft" == false && "$required_pass" == 4 ]] && jq -e --arg sha "$sha" '.headRefOid==$sha and .reviewDecision=="APPROVED" and .mergeStateStatus=="CLEAN" and .isDraft==false' <<< "$review" >/dev/null && jq -e 'length>0 and all(.[]; .status=="completed" and .conclusion=="success")' <<< "$pr_runs" >/dev/null; then
+            if [[ "$main_disposition" == REVIEW_REQUIRED && "$draft" == false && "$required_pass" == 4 ]] && jq -e --arg sha "$sha" '.headRefOid==$sha and .reviewDecision=="APPROVED" and .mergeStateStatus=="CLEAN" and .isDraft==false' <<< "$review" >/dev/null && jq -e 'length>0 and all(.[]; .status=="completed" and .conclusion=="success")' <<< "$pr_runs" >/dev/null; then
               disposition=REVIEW_FOR_PROTECTED_MERGE
             fi
             printf '| #%s | `%s` | `%s` | %s/4 | %s | %s |\n' "$number" "$sha" "$(counts <<< "$pr_runs")" "$required_pass" "$review_state" "$disposition" >> "$GITHUB_STEP_SUMMARY"

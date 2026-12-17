@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {compareCatalog,endpointConfig,collectCatalog} from '../scripts/native-cutover-reconciliation.mjs';
+import {compareCatalog,endpointConfig,collectCatalog,ledgerPresence,cutoverBlockers} from '../scripts/native-cutover-reconciliation.mjs';
 import {nativeMigrationManifest} from '../scripts/native-migration-manifest.mjs';
 const kinds=['columns','constraint','index','trigger','routine','table_security'];
 const row=(kind,id=1,fp=2)=>({kind,identity_hash:String(id).repeat(64),fingerprint:String(fp).repeat(64)});
@@ -58,4 +58,27 @@ test('collector reads security inventory within the same read-only snapshot and 
  assert.equal(compareCatalog(snapshot,snapshot).at(-1).changed.length,0);
  assert.equal(calls[0],'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
  assert.equal(calls.at(-1),'ROLLBACK');
+});
+
+test('ledger state distinguishes partial bootstrap from absent or complete objects',()=>{
+ assert.equal(ledgerPresence({ledger:false,marker:false}),'absent');
+ assert.equal(ledgerPresence({ledger:true,marker:false}),'partial');
+ assert.equal(ledgerPresence({ledger:false,marker:true}),'partial');
+ assert.equal(ledgerPresence({ledger:true,marker:true}),'present');
+ assert.throws(()=>ledgerPresence({ledger:'true',marker:false}),/INVALID_LEDGER_PRESENCE/);
+});
+test('cutover gate holds missing, partial or unverified receipts, scope gaps and schema drift',()=>{
+ const clean={ledgerState:'present',scope:{scoped:2,rls:2,force_rls:2}};
+ const diff=kinds.map(kind=>({kind,missing:[],extra:[],changed:[]}));
+ const base={production:clean,rehearsal:clean,differences:diff,productionLedger:{ledger_complete:true},rehearsalLedger:{ledger_complete:true}};
+ assert.deepEqual(cutoverBlockers(base),{blockers:[],decision:'REVIEW_REQUIRED',production_certified:false});
+ for(const state of ['absent','partial']){
+  const result=cutoverBlockers({...base,production:{...clean,ledgerState:state}});
+  assert.equal(result.decision,'HOLD');assert.ok(result.blockers.includes('PRODUCTION_LEDGER_'+state.toUpperCase()));
+ }
+ assert.ok(cutoverBlockers({...base,rehearsalLedger:{ledger_complete:false}}).blockers.includes('REHEARSAL_LEDGER_UNVERIFIED'));
+ assert.ok(cutoverBlockers({...base,production:{...clean,scope:{scoped:2,rls:1,force_rls:0}}}).blockers.includes('PRODUCTION_SCOPED_RLS_REVIEW'));
+ assert.ok(cutoverBlockers({...base,differences:diff.map((d,i)=>i?d:{...d,changed:['fingerprint']})}).blockers.includes('CATALOG_DRIFT_REVIEW'));
+ assert.throws(()=>cutoverBlockers({...base,production:{...clean,scope:{scoped:1,rls:2,force_rls:1}}}),/INVALID_SCOPE_COUNTS/);
+ assert.throws(()=>cutoverBlockers({...base,differences:diff.slice(1)}),/INVALID_DIFFERENCES/);
 });
