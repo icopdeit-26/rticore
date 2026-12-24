@@ -80,3 +80,21 @@ export function pendingMasterReleaseGates(){
  return MASTER_RELEASE_GATES.map(([id,label])=>({id,label,status:'BLOCKED' as const,
   reason:'Bukti terverifikasi pada exact release SHA dan environment belum tersedia pada health check ini.'}));
 }
+
+/** Non-secret identifiers returned by the *connected* PostgreSQL server.
+ * This is observed metadata, not an independent production sign-off.
+ * Never derive this from connection strings or expose credentials.
+ */
+export type NeonRuntimeIdentity=
+ | {status:'observed';source:'postgres_current_setting';project_id:string;branch_id:string;endpoint_id:string}
+ | {status:'unavailable';source:'postgres_current_setting'};
+
+export function neonRuntimeIdentity(row:Record<string,unknown>|null|undefined):NeonRuntimeIdentity {
+ const unavailable={status:'unavailable',source:'postgres_current_setting'} as const;
+ const project=row?.project_id,branch=row?.branch_id,endpoint=row?.endpoint_id;
+ if(typeof project!=='string'||typeof branch!=='string'||typeof endpoint!=='string'
+   || !/^[a-z0-9][a-z0-9_-]{2,95}$/.test(project)
+   || !/^br-[a-z0-9][a-z0-9-]{2,92}$/.test(branch)
+   || !/^ep-[a-z0-9][a-z0-9-]{2,92}$/.test(endpoint))return unavailable;
+ return {status:'observed',source:'postgres_current_setting',project_id:project,branch_id:branch,endpoint_id:endpoint};
+}

@@ -11,7 +11,7 @@
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT} from '@/lib/sales-workflow';
 import {csvText} from '@/lib/operations';
-import {evaluateSchemaReadiness,pendingMasterReleaseGates} from '@/lib/release-readiness';
+import {evaluateSchemaReadiness,pendingMasterReleaseGates,neonRuntimeIdentity} from '@/lib/release-readiness';
 import {PLATFORM_AUDIT_AREAS} from '@/lib/itdev-team';
 export const dynamic='force-dynamic';
 const reply=(v:unknown,status=200)=>Response.json(v,{status,headers:privateHeaders});
@@ -35,9 +35,20 @@ export async function GET(req:Request){
     db.prepare('SELECT count(*) AS pending FROM rticore_sales_tx_guards').first<{pending:number}>(),
     db.prepare('SELECT enabled,tested_ok,tested_at,CASE WHEN key_ciphertext IS NULL THEN 0 ELSE 1 END AS has_key FROM rticore_ai_providers').all<{enabled:number;tested_ok:number|null;tested_at:string|null;has_key:number}>()
    ]);
+   // Admin only: ask the connected server, never read or return a DATABASE_URL.
+   // Non-Neon/SQLite and unknown settings leave identity unavailable without
+   // breaking the existing core health response.
+   let runtimeIdentity:ReturnType<typeof neonRuntimeIdentity>|undefined;
+   if(role==='admin'){
+    try{
+     const row=await db.prepare("SELECT current_setting('neon.project_id', true) AS project_id, current_setting('neon.branch_id', true) AS branch_id, current_setting('neon.endpoint_id', true) AS endpoint_id").first<Record<string,unknown>>();
+     runtimeIdentity=neonRuntimeIdentity(row);
+    }catch{runtimeIdentity=neonRuntimeIdentity(null);}
+   }
    const enabled=providers.results.filter(p=>p.enabled===1);
    return reply({success:true,role,identityEmail:email,checked_at:new Date().toISOString(),can_read_audit:AUDIT_ROLES.includes(role),
     database:{ok:ping?.ok===1,latency_ms:latency},
+    ...(runtimeIdentity?{runtime_identity:runtimeIdentity}:{}),
     schema:evaluateSchemaReadiness(migrations.results,manifest.results),
     migrations:migrations.results,
     active_users_by_role:members.results.map(r=>({role:r.role,active_users:Number(r.active_users)})),

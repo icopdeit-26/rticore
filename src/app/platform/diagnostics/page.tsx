@@ -2,8 +2,10 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {ITDevWorkspaceGuide} from '@/components/sales/ITDevWorkspaceGuide';
 
-type Schema={status:string;latest_applied_version:number|null;[k:string]:unknown};
-type Health={role:string;checked_at:string;can_read_audit:boolean;database:{ok:boolean;latency_ms:number};schema:Schema;migrations:{version:number|string;applied_at:string}[];
+import type {NeonRuntimeIdentity,SchemaReadiness} from '@/lib/release-readiness';
+
+type Schema=SchemaReadiness;
+type Health={role:string;checked_at:string;can_read_audit:boolean;database:{ok:boolean;latency_ms:number};schema:Schema;runtime_identity?:NeonRuntimeIdentity;migrations:{version:number|string;applied_at:string}[];
  active_users_by_role:{role:string;active_users:number}[];transaction_guards_pending:number;
  ai_readiness:{configured:number;enabled:number;enabled_with_key:number;enabled_tested_successfully:number};
  release:{production_gate:string;master_gates:unknown;note:string}};
@@ -29,14 +31,23 @@ export default function PlatformDiagnosticsPage(){
    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">Diperiksa {new Date(health.checked_at).toLocaleString('id-ID')}</p><button type="button" onClick={()=>void loadHealth()} className="min-h-11 rounded-xl border bg-white px-4 text-xs font-bold text-sky-900">Periksa ulang</button></div>
    <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     {tile('Database',health.database.ok?'OK · '+health.database.latency_ms+' ms':'Gagal',health.database.ok)}
-    {tile('Skema migrasi',health.schema.status==='reconciled'?'Reconciled':'Incomplete',health.schema.status==='reconciled')}
+    {tile('Ledger/manifest s.d. '+health.schema.required_through_version,health.schema.status==='reconciled'?'Reconciled':'Incomplete',health.schema.status==='reconciled')}
     {tile('Migrasi terakhir',health.schema.latest_applied_version??'—')}
     {tile('Transaction guard tertunda',health.transaction_guards_pending,health.transaction_guards_pending===0)}
     {tile('AI provider aktif',health.ai_readiness.enabled+' / '+health.ai_readiness.configured)}
-    {tile('AI provider teruji',health.ai_readiness.enabled_tested_successfully+' / '+health.ai_readiness.enabled,health.ai_readiness.enabled_tested_successfully===health.ai_readiness.enabled)}
+    {tile('AI provider teruji',health.ai_readiness.enabled===0?'Belum aktif':health.ai_readiness.enabled_tested_successfully+' / '+health.ai_readiness.enabled,health.ai_readiness.enabled===0?undefined:health.ai_readiness.enabled_tested_successfully===health.ai_readiness.enabled)}
     {tile('Production gate',health.release.production_gate,false)}
     {tile('Role dengan user aktif',health.active_users_by_role.length)}
    </section>
+   {health.role==='admin'&&<section className="rounded-xl border bg-white p-4">
+    <h2 className="font-bold">Identitas database runtime</h2>
+    {health.runtime_identity?.status==='observed'?<>
+     <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-3">
+      {([['Project',health.runtime_identity.project_id],['Branch',health.runtime_identity.branch_id],['Endpoint',health.runtime_identity.endpoint_id]]).map(([label,value])=><div key={label}><dt className="text-slate-500">{label}</dt><dd className="mt-1 break-all font-semibold">{value}</dd></div>)}
+     </dl>
+     <p className="mt-3 text-xs text-slate-500">Metadata dari koneksi PostgreSQL aktif. Cocokkan dengan inventaris Neon sebelum backup, migrasi atau cutover; bukan sertifikasi produksi.</p>
+    </>:<p className="mt-3 text-sm text-slate-600">Identitas Neon tidak tersedia. Jangan gunakan hasil health saja untuk menentukan target perubahan database.</p>}
+   </section>}
    <p className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">{health.release.note}</p>
    <section className="grid gap-4 lg:grid-cols-2">
     <div className="min-w-0 rounded-2xl border bg-white p-4"><h2 className="font-bold">User aktif per role</h2><table className="mt-3 w-full text-left text-xs"><thead><tr><th className="border-b p-2 text-slate-500">Role</th><th className="border-b p-2 text-slate-500">User aktif</th></tr></thead><tbody>{health.active_users_by_role.map(r=><tr key={r.role}><td className="border-b p-2">{r.role}</td><td className="border-b p-2">{r.active_users}</td></tr>)}</tbody></table></div>
