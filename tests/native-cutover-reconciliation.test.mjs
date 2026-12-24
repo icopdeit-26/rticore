@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {compareCatalog,endpointConfig,collectCatalog,ledgerPresence,cutoverBlockers,buildScopedReview} from '../scripts/native-cutover-reconciliation.mjs';
+import {compareCatalog,endpointConfig,expectedNeonTarget,collectCatalog,ledgerPresence,cutoverBlockers,buildScopedReview} from '../scripts/native-cutover-reconciliation.mjs';
 import {nativeMigrationManifest} from '../scripts/native-migration-manifest.mjs';
 const kinds=['columns','constraint','index','trigger','routine','table_security'];
 const row=(kind,id=1,fp=2)=>({kind,identity_hash:String(id).repeat(64),fingerprint:String(fp).repeat(64)});
+const identity={project_id:'test-project-123',branch_id:'br-stage-123',endpoint_id:'ep-stage-123'};
+const target={database:'db',role:'audit',project:identity.project_id,branch:identity.branch_id,endpoint:identity.endpoint_id};
 const snap=rows=>({major:18,search_path:'public',rows,totalRowCount:rows.length,truncated:false});
 test('catalog identifies missing, extra and changed separately without conflating identity',()=>{
  const a=kinds.map(k=>row(k)),b=kinds.map(k=>row(k));
@@ -46,7 +48,7 @@ test('table security parity detects policy or runtime privilege drift and refuse
 test('collector reads security inventory within the same read-only snapshot and rolls back',async()=>{
  const calls=[];const client={async query(sql){
   calls.push(sql);
-  if(sql.startsWith('SELECT current_database'))return {rows:[{db:'db',role:'audit',login:'audit',version:180000,search_path:'public',ro:'on'}]};
+  if(sql.startsWith('SELECT current_database'))return {rows:[{db:'db',role:'audit',login:'audit',version:180000,search_path:'public',ro:'on',...identity}]};
   if(sql.includes('WITH defs AS'))return {rows:kinds.slice(0,-1).map(k=>row(k)),rowCount:5};
   if(sql.includes('WITH security_defs AS'))return {rows:[row('table_security')],rowCount:1};
   if(sql.includes('AS scoped'))return {rows:[{scoped:1,rls:0,force_rls:0}]};
@@ -54,8 +56,9 @@ test('collector reads security inventory within the same read-only snapshot and 
   if(sql.includes('to_regclass'))return {rows:[{ledger:false,marker:false}]};
   return {rows:[]};
  }};
- const snapshot=await collectCatalog(client,{database:'db',role:'audit'});
+ const snapshot=await collectCatalog(client,target);
  assert.equal(snapshot.totalRowCount,6);
+ assert.deepEqual(snapshot.identity,identity);
  assert.equal(compareCatalog(snapshot,snapshot).at(-1).changed.length,0);
  assert.equal(calls[0],'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
  assert.equal(calls.at(-1),'ROLLBACK');
@@ -107,4 +110,44 @@ test('scoped review refuses duplicate, inconsistent or malformed metadata',()=>{
  }
  assert.throws(()=>buildScopedReview({...good,scope:{...good.scope,scoped:2}},good),/INCOMPLETE_SCOPED_INVENTORY/);
  assert.throws(()=>buildScopedReview({...good,scope:{...good.scope,rls:0}},good),/SCOPED_INVENTORY_COUNT_MISMATCH/);
+});
+
+test('cutover operator target requires independent project, branch and endpoint identifiers',()=>{
+ const env={X_PROJECT:identity.project_id,X_BRANCH:identity.branch_id,X_ENDPOINT:identity.endpoint_id};
+ assert.deepEqual(expectedNeonTarget(env,'X'),{project:identity.project_id,branch:identity.branch_id,endpoint:identity.endpoint_id});
+ for(const key of Object.keys(env)){
+  assert.throws(()=>expectedNeonTarget({...env,[key]:undefined},'X'),/EXPLICIT_NEON_TARGET_REQUIRED/);
+  assert.throws(()=>expectedNeonTarget({...env,[key]:'postgresql://user:secret@host'},'X'),/EXPLICIT_NEON_TARGET_REQUIRED/);
+ }
+});
+test('catalog collection rejects mismatched or missing observed Neon identities before inventory or receipt reads',async()=>{
+ for(const key of Object.keys(identity))for(const bad of [null,'wrong-id']){
+  const calls=[];
+  const client={async query(sql){
+   calls.push(sql);
+   return {rows:[{db:'db',role:'audit',login:'audit',ro:'on',...identity,[key]:bad}]};
+  }};
+  await assert.rejects(collectCatalog(client,target),/LIVE_NEON_TARGET_MISMATCH/);
+  assert.equal(calls.length,3);
+  assert.equal(calls.at(-1),'ROLLBACK');
+ }
+});
+test('catalog receipt export binds the branch to connected server metadata',async()=>{
+ const calls=[];const client={async query(sql){
+  calls.push(sql);
+  if(sql.startsWith('SELECT current_database'))return {rows:[{db:'db',role:'audit',login:'audit',version:180000,search_path:'public',ro:'on',...identity}]};
+  if(sql.includes('WITH defs AS'))return {rows:kinds.slice(0,-1).map(k=>row(k)),rowCount:5};
+  if(sql.includes('WITH security_defs AS'))return {rows:[row('table_security')],rowCount:1};
+  if(sql.includes('AS scoped'))return {rows:[{scoped:1,rls:0,force_rls:0}]};
+  if(sql.includes('AS scope_columns'))return {rows:[{table_name:'fixture',scope_columns:['tenant_id'],rls:false,forced:false,policy_count:0,public_policy_count:0}]};
+  if(sql.includes('to_regclass'))return {rows:[{ledger:true,marker:true}]};
+  if(sql.startsWith('SELECT branch_id,scope'))return {rows:[{branch_id:'br-inherited-wrong-marker',scope:'isolated_staging'}]};
+  if(sql.startsWith('SELECT stream,path'))return {rows:[]};
+  return {rows:[]};
+ }};
+ const snapshot=await collectCatalog(client,target);
+ assert.deepEqual(snapshot.identity,identity);
+ assert.equal(snapshot.ledger.observed_branch_id,identity.branch_id);
+ assert.equal(snapshot.ledger.marker.branch_id,'br-inherited-wrong-marker');
+ assert.equal(calls.at(-1),'ROLLBACK');
 });
