@@ -57,3 +57,30 @@ test('Admin health API uses server-side evaluated evidence and never certifies p
  assert.match(route,/Bukti UAT Access asli/);
  assert.match(route,/Backup dan restore mandiri/);
 });
+
+test('Neon runtime identity includes only validated observed project, branch and endpoint identifiers',()=>{
+ const row={project_id:'test-project-123',branch_id:'br-example-123',endpoint_id:'ep-example-123',password:'never-return',unexpected:'ignored'};
+ const x=exp.neonRuntimeIdentity(row);
+ assert.equal(x.status,'observed');
+ assert.equal(x.source,'postgres_current_setting');
+ assert.equal(x.project_id,row.project_id);
+ assert.equal(x.branch_id,row.branch_id);
+ assert.equal(x.endpoint_id,row.endpoint_id);
+ assert.equal(Object.keys(x).length,5);
+ for(const candidate of [null,{}, {...row,branch_id:null},{...row,endpoint_id:'postgres://user:pass@host'},{...row,project_id:'unverified host'},{...row,branch_id:'ep-example-123'}]){
+  const invalid=exp.neonRuntimeIdentity(candidate);
+  assert.equal(invalid.status,'unavailable');
+  assert.equal(Object.keys(invalid).length,2);
+ }
+});
+test('Platform diagnostics obtains non-secret metadata only for Admin and does not show 0/0 as tested',()=>{
+ const route=read('src/app/api/platform/diagnostics/route.ts');
+ const ui=read('src/app/platform/diagnostics/page.tsx');
+ assert.match(route,/if\(role==='admin'\)\{[\s\S]*?current_setting\('neon.project_id', true\)/);
+ assert.match(route,/\{runtime_identity:runtimeIdentity\}/);
+ assert.doesNotMatch(route,/process\.env|connectionString/);
+ assert.match(route,/production_gate:'HOLD'/);
+ assert.match(ui,/health\.role==='admin'/);
+ assert.match(ui,/health\.ai_readiness\.enabled===0\?'Belum aktif'/);
+ assert.match(ui,/required_through_version/);
+});
