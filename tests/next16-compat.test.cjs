@@ -7,8 +7,8 @@ const root = path.resolve(__dirname, '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const nextConfig = fs.readFileSync(path.join(root, 'next.config.mjs'), 'utf8');
 
-test('Next.js 16.4.5 security patch and React 19 use pinned matching versions', () => {
-  assert.equal(pkg.dependencies.next, '16.4.5');
+test('Next.js 16.5.2 security patch and React 19 use pinned matching versions', () => {
+  assert.equal(pkg.dependencies.next, '16.5.2');
   assert.equal(pkg.dependencies.react, '19.2.0');
   assert.equal(pkg.dependencies['react-dom'], '19.2.0');
   assert.match(pkg.dependencies['@types/react'], /^\^19\./);
@@ -111,7 +111,7 @@ test('Hostinger production-only installs include CSS and TypeScript build depend
 
 test('Next security patch locks and installs matching framework and SWC versions', () => {
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
-  const version = '16.4.5'; // GHSA-mfr8-8qww-v76h patched release
+  const version = '16.5.2'; // December 2026 Next.js security release (including CVE-2026-154800 and CVE-2026-154808).
   assert.equal(pkg.dependencies.next, version);
   assert.equal(lock.packages[''].dependencies.next, version);
   assert.equal(require('next/package.json').version, version);
@@ -127,4 +127,19 @@ test('Next security patch locks and installs matching framework and SWC versions
     assert.ok(row.resolved.startsWith('https://registry.npmjs.org/'), name);
   }
   for (const [name, range] of swc) assert.equal(range, version, name);
+});
+
+
+test('security-patched transitive dependencies stay pinned in the manifest and lockfile', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  for (const [name, version] of Object.entries({ semver: '7.8.6', 'postcss-selector-parser': '7.1.8' })) {
+    assert.equal(pkg.overrides[name], version, name);
+    const rows = Object.entries(lock.packages).filter(([key]) => key.endsWith('/node_modules/' + name) || key === 'node_modules/' + name);
+    assert.ok(rows.length > 0, name);
+    for (const [key, entry] of rows) {
+      assert.equal(entry.version, version, key);
+      assert.match(entry.integrity, /^sha512-/, key);
+      assert.ok(entry.resolved.startsWith('https://registry.npmjs.org/'), key);
+    }
+  }
 });
