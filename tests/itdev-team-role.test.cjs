@@ -132,8 +132,13 @@ test('Platform diagnostics: health for both, technical audit for Leader only, ne
   const leader=await expect(h.call('platform/diagnostics','GET','itdev_leader',null,'?section=health'),200);
   assert.equal(leader.body.database.ok,true);assert.equal(leader.body.can_read_audit,true);
   assert.equal(leader.body.release.production_gate,'HOLD');
+  assert.equal(Object.hasOwn(leader.body,'runtime_identity'),false);
+  const admin=await expect(h.call('platform/diagnostics','GET','admin',null,'?section=health'),200);
+  assert.equal(admin.body.runtime_identity.status,'unavailable');
+  assert.equal(admin.body.release.production_gate,'HOLD');
   const member=await expect(h.call('platform/diagnostics','GET','itdev_member',null,'?section=health'),200);
   assert.equal(member.body.can_read_audit,false);
+  assert.equal(Object.hasOwn(member.body,'runtime_identity'),false);
   const {identityEmail,...rest}=member.body;
   assert.equal(identityEmail,users.itdev_member);
   assert.doesNotMatch(JSON.stringify(rest),/@flow\.invalid|key_ciphertext/,'no other emails or key material in health');
