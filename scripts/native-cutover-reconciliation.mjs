@@ -36,6 +36,15 @@ export function endpointConfig(env,prefix){
  check(['postgres:','postgresql:'].includes(u.protocol)&&u.hostname===host&&u.pathname==='/'+database&&decodeURIComponent(u.username)===role&&u.password&&!u.hash&&u.searchParams.getAll('sslmode').length===1&&u.searchParams.get('sslmode')==='verify-full'&&[...u.searchParams.keys()].every(k=>k==='sslmode'),'TARGET_MISMATCH');
  u.search='';return {host,database,role,url:u.toString()};
 }
+// Require operator-supplied Neon inventory IDs and corroborate them in the same
+// read-only transaction as the receipts. A configured branch is not evidence.
+export function expectedNeonTarget(env,prefix){
+ const project=env[prefix+'_PROJECT'],branch=env[prefix+'_BRANCH'],endpoint=env[prefix+'_ENDPOINT'];
+ check(typeof project==='string'&&/^[a-z0-9][a-z0-9_-]{2,95}$/.test(project)
+  &&typeof branch==='string'&&/^br-[a-z0-9][a-z0-9-]{2,92}$/.test(branch)
+  &&typeof endpoint==='string'&&/^ep-[a-z0-9][a-z0-9-]{2,92}$/.test(endpoint),'EXPLICIT_NEON_TARGET_REQUIRED');
+ return {project,branch,endpoint};
+}
 export function ledgerPresence(row){
  check(row&&typeof row.ledger==='boolean'&&typeof row.marker==='boolean','INVALID_LEDGER_PRESENCE');
  return row.ledger&&row.marker?'present':row.ledger||row.marker?'partial':'absent';
@@ -95,8 +104,11 @@ export function buildScopedReview(production,rehearsal){
 export async function collectCatalog(client,target){
  await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
  try{
-  const {rows}=await client.query("SELECT current_database() AS db,current_user AS role,session_user AS login,current_setting('server_version_num')::int AS version,current_setting('search_path') AS search_path,current_setting('transaction_read_only') AS ro");
+  const {rows}=await client.query("SELECT current_database() AS db,current_user AS role,session_user AS login,current_setting('server_version_num')::int AS version,current_setting('search_path') AS search_path,current_setting('transaction_read_only') AS ro,current_setting('neon.project_id',true) AS project_id,current_setting('neon.branch_id',true) AS branch_id,current_setting('neon.endpoint_id',true) AS endpoint_id");
   const r=rows[0];check(rows.length===1&&r.db===target.database&&r.role===target.role&&r.login===target.role&&r.ro==='on','LIVE_TARGET_MISMATCH');
+  const expected=expectedNeonTarget({X_PROJECT:target.project,X_BRANCH:target.branch,X_ENDPOINT:target.endpoint},'X');
+  check(r.project_id===expected.project&&r.branch_id===expected.branch&&r.endpoint_id===expected.endpoint,'LIVE_NEON_TARGET_MISMATCH');
+  const identity={project_id:r.project_id,branch_id:r.branch_id,endpoint_id:r.endpoint_id};
   const fingerprints=await client.query(readFileSync(new URL('./v249-schema-definition-fingerprints.sql',import.meta.url),'utf8'));
   const security=await client.query(readFileSync(new URL('./v330-table-security-fingerprints.sql',import.meta.url),'utf8'));
   const scope=await client.query("SELECT count(*)::int AS scoped,count(*) FILTER(WHERE relrowsecurity)::int AS rls,count(*) FILTER(WHERE relforcerowsecurity)::int AS force_rls FROM pg_class c WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p') AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND a.attname IN ('tenant_id','legal_entity_id','source_tenant_id'))");
@@ -108,10 +120,10 @@ export async function collectCatalog(client,target){
   if(ledgerState==='present'){
    const marker=await client.query('SELECT branch_id,scope FROM rticore_migration_control.target WHERE singleton');
    const receipts=await client.query('SELECT stream,path,version,sha256,source_sha,applied_at FROM rticore_migration_control.applied ORDER BY applied_at,path');
-   ledger={observed_branch_id:target.branch,marker:marker.rows.length===1?marker.rows[0]:null,rows:receipts.rows};
+   ledger={observed_branch_id:identity.branch_id,marker:marker.rows.length===1?marker.rows[0]:null,rows:receipts.rows};
   }
   await client.query('ROLLBACK');
-  return {major:Math.floor(r.version/10000),search_path:r.search_path,rows:[...fingerprints.rows,...security.rows],totalRowCount:fingerprints.rowCount+security.rowCount,truncated:false,scope:scope.rows[0],scopedInventory:scopedInventory.rows,ledger,ledgerState};
+  return {identity,major:Math.floor(r.version/10000),search_path:r.search_path,rows:[...fingerprints.rows,...security.rows],totalRowCount:fingerprints.rowCount+security.rowCount,truncated:false,scope:scope.rows[0],scopedInventory:scopedInventory.rows,ledger,ledgerState};
  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
 }
 function git(...args){return execFileSync('git',args,{maxBuffer:16*1024*1024,stdio:['ignore','pipe','ignore']});}
@@ -125,9 +137,9 @@ export function sourceVerifier(head){
  }catch{return false;}};
 }
 async function main(){
- const prod=endpointConfig(process.env,'RTICORE_CUTOVER_PRODUCTION'),stage=endpointConfig(process.env,'RTICORE_CUTOVER_REHEARSAL');
- prod.branch=process.env.RTICORE_CUTOVER_PRODUCTION_BRANCH;stage.branch=process.env.RTICORE_CUTOVER_REHEARSAL_BRANCH;
- check(prod.host!==stage.host&&prod.branch!==stage.branch&&[prod.branch,stage.branch].every(b=>/^br-[a-z0-9-]+$/.test(b||'')),'DISTINCT_TARGETS_REQUIRED');
+ const target=prefix=>({...endpointConfig(process.env,prefix),...expectedNeonTarget(process.env,prefix)});
+ const prod=target('RTICORE_CUTOVER_PRODUCTION'),stage=target('RTICORE_CUTOVER_REHEARSAL');
+ check(prod.host.toLowerCase()!==stage.host.toLowerCase()&&prod.branch!==stage.branch&&prod.endpoint!==stage.endpoint,'DISTINCT_TARGETS_REQUIRED');
  const head=git('rev-parse','HEAD').toString().trim(),manifest=nativeMigrationManifest(),verify=sourceVerifier(head);
  check(manifest.every(m=>digest(git('show',head+':'+m.path))===m.sha256),'DIRTY_MIGRATION_SOURCE');
  const {default:pg}=await import('pg');
@@ -141,7 +153,7 @@ async function main(){
   const scopedReview=buildScopedReview(a,b);
   const gate=cutoverBlockers({production:a,rehearsal:b,differences,productionLedger,rehearsalLedger});
   if(scopedReview.reviewRequired>0){gate.blockers.push('SCOPED_POLICY_METADATA_REVIEW');gate.decision='HOLD';}
-  console.log(JSON.stringify({scope:'catalog_and_migration_metadata_only',release_sha:head,production_scope:a.scope,rehearsal_scope:b.scope,production_ledger_state:a.ledgerState,rehearsal_ledger_state:b.ledgerState,production_ledger:productionLedger,rehearsal_ledger:rehearsalLedger,differences,scoped_review:scopedReview,...gate,limitations:['operator must independently verify endpoint-to-branch mapping','not policy correctness, column grants, application data parity, recovery or authenticated UAT']},null,2));
+  console.log(JSON.stringify({scope:'catalog_and_migration_metadata_only',release_sha:head,production_identity:a.identity,rehearsal_identity:b.identity,production_scope:a.scope,rehearsal_scope:b.scope,production_ledger_state:a.ledgerState,rehearsal_ledger_state:b.ledgerState,production_ledger:productionLedger,rehearsal_ledger:rehearsalLedger,differences,scoped_review:scopedReview,...gate,limitations:['server metadata must match independently verified Neon inventory; does not establish which endpoint Hostinger uses','not policy correctness, column grants, application data parity, recovery or authenticated UAT']},null,2));
   if(gate.decision==='HOLD')process.exitCode=2;
  }finally{await Promise.allSettled(clients.map(c=>c.end()));}
 }
