@@ -8,7 +8,7 @@ import {Navbar} from './Navbar';
 import {Sidebar} from './Sidebar';
 import {MobileNav} from './MobileNav';
 
-interface AppShellProps { children:React.ReactNode; nativeBusiness?:boolean; }
+interface AppShellProps { children:React.ReactNode; nativeBusiness?:boolean; accountSecurity?:boolean; }
 type Identity={email:string;role:string;assignedRole:string;rolePreview:boolean};
 type Session={status:'checking'|'ready'|'denied';identity:Identity|null};
 // Mirrors the role check in /api/sales/approval-queue.
@@ -17,7 +17,7 @@ const APPROVAL_QUEUE_ROLES=['admin','sales','presales','finance','approver','leg
 /** Server-verified native IAM or explicit OIDC decides the assigned role. Optional Admin-only
  * simulation is downscoped on the server for every API, never only in the UI.
  */
-export const AppShell:React.FC<AppShellProps> = ({children,nativeBusiness=false})=>{
+export const AppShell:React.FC<AppShellProps> = ({children,nativeBusiness=false,accountSecurity=false})=>{
   const pathname=usePathname();
   const isLoginPage=pathname==='/login';
   const isCustomerPortal=pathname==='/portal/flexguard'||pathname==='/portal/flexguard/login';
@@ -88,7 +88,7 @@ export const AppShell:React.FC<AppShellProps> = ({children,nativeBusiness=false}
   if(nativeBusiness&&session.status!=='ready')return <main className="mx-auto max-w-md p-8"><p role="status">{session.status==='checking'?'Memverifikasi sesi…':'Layanan identitas belum tersedia.'}</p><Link href="/login" className="mt-3 block underline">Buka login RTICORE</Link></main>;
   return (
     <div className="flex min-h-screen min-w-0 max-w-full flex-col bg-[#fafafa] text-slate-900 lg:h-dvh lg:overflow-hidden print:h-auto print:overflow-visible">
-      <Navbar role={role} assignedRole={session.identity?.assignedRole??null} rolePreview={session.identity?.rolePreview===true} email={session.identity?.email??null} pendingApprovalsCount={pendingApprovalsCount} onToggleMenu={onToggleMenu} desktopMenuOpen={desktopMenuOpen} mobileMenuOpen={mobileMenuOpen}/>
+      <Navbar accountSecurity={nativeBusiness&&accountSecurity} role={role} assignedRole={session.identity?.assignedRole??null} rolePreview={session.identity?.rolePreview===true} email={session.identity?.email??null} pendingApprovalsCount={pendingApprovalsCount} onToggleMenu={onToggleMenu} desktopMenuOpen={desktopMenuOpen} mobileMenuOpen={mobileMenuOpen}/>
       {session.status!=='ready' ? <div role="status" className="no-print border-b border-teal-100/60 bg-teal-50/70 px-4 py-1.5 text-center text-[10px] font-medium tracking-wide text-teal-800">
         {session.status==='checking'?'Memverifikasi sesi pengguna…':
          'Sesi belum terverifikasi. Silakan login terlebih dahulu untuk mengakses fitur transaksi.'}

@@ -21,7 +21,7 @@ assert.ok(['--apply','--verify'].includes(mode)&&process.argv.length===3);
 const sourceSha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 assert.match(sourceSha,/^[a-f0-9]{40}$/);
 const manifest=nativeMigrationManifest();
-assert.equal(manifest.length,43);
+assert.equal(manifest.length,44);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const tracked=new Map(manifest.map(entry=>[entry.path,digest(execFileSync('git',['show',sourceSha+':'+entry.path],{maxBuffer:16*1024*1024}))]));
 assert.ok(manifest.every(entry=>tracked.get(entry.path)===entry.sha256),'checked out migration differs from tracked source');

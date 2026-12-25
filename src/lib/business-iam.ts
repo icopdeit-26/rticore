@@ -3,7 +3,7 @@ import {trustedDevice} from './iam-device-trust';
 import {base32,decryptSeed,hashPassword,newToken,readSessionCookie,tokenHash,totpStep,validEmail,validPassword,validToken,verifyPassword} from './business-iam-crypto';
 type Credential={email:string;password_hash:string|null;totp_cipher:string};
 const rateSQL='INSERT INTO rticore_iam_rate(bucket,window_id,attempts) VALUES(?,floor(extract(epoch from statement_timestamp())/CAST(? AS bigint))::bigint,1) ON CONFLICT(bucket) DO UPDATE SET attempts=CASE WHEN rticore_iam_rate.window_id=excluded.window_id THEN rticore_iam_rate.attempts+1 ELSE 1 END,window_id=excluded.window_id WHERE rticore_iam_rate.window_id<excluded.window_id OR (rticore_iam_rate.window_id=excluded.window_id AND rticore_iam_rate.attempts<?) RETURNING attempts';
-const consume=async(db:D1DB,bucket:string,window:number,limit:number)=>!!await db.prepare(rateSQL).bind(bucket,window,limit).first();
+export const consumeRate=async(db:D1DB,bucket:string,window:number,limit:number)=>!!await db.prepare(rateSQL).bind(bucket,window,limit).first();
 /** Bounded bucket count (65,536 per kind). 12-bit buckets made unrelated colleagues share a lockout. */
 export const rateBucket=(kind:string,identity:string)=>kind+':'+tokenHash(identity).slice(0,4);
 export type RatePool='login'|'enroll'|'known';
@@ -14,8 +14,8 @@ export type RatePool='login'|'enroll'|'known';
  * enrollment, sign-in from known devices, or step-up of an administrator with a live session.
  */
 export async function rateAllowed(db:D1DB,kind:string,identity:string,pool:RatePool='login',limit=5){
- if(!await consume(db,rateBucket(kind,identity),900,limit))return false;
- return consume(db,'global:'+pool,60,120);
+ if(!await consumeRate(db,rateBucket(kind,identity),900,limit))return false;
+ return consumeRate(db,'global:'+pool,60,120);
 }
 const credentialSQL='SELECT c.email,c.password_hash,c.totp_cipher FROM rticore_iam_credentials c JOIN rticore_members m ON m.email=c.email AND m.active=1 ';
 export async function enrollmentDetails(db:D1DB,token:unknown){
@@ -25,14 +25,17 @@ export async function enrollmentDetails(db:D1DB,token:unknown){
  if(!row)return null;
  return {email:row.email,seed:base32(decryptSeed(row.totp_cipher,row.email))};
 }
-export async function enroll(db:D1DB,token:unknown,password:unknown,otp:unknown){
- if(!validToken(token)||!validPassword(password)||!await rateAllowed(db,'enroll',token,'enroll'))return false;
+/** Returns the activated account, or null. */
+export async function enrollBusiness(db:D1DB,token:unknown,password:unknown,otp:unknown):Promise<string|null>{
+ if(!validToken(token)||!validPassword(password)||!await rateAllowed(db,'enroll',token,'enroll'))return null;
  const row=await db.prepare(credentialSQL+'WHERE c.invite_hash=? AND c.invite_expires>now() AND c.enrolled_at IS NULL').bind(tokenHash(token)).first<Credential>();
- if(!row)return false;
- const step=totpStep(decryptSeed(row.totp_cipher,row.email),otp);if(step===null)return false;
+ if(!row)return null;
+ const step=totpStep(decryptSeed(row.totp_cipher,row.email),otp);if(step===null)return null;
  const hash=await hashPassword(password);
- return !!await db.prepare("WITH changed AS (UPDATE rticore_iam_credentials SET password_hash=?,last_totp_step=?,invite_hash=NULL,invite_expires=NULL,enrolled_at=now() WHERE email=? AND invite_hash=? AND invite_expires>now() AND enrolled_at IS NULL AND EXISTS(SELECT 1 FROM rticore_members m WHERE m.email=rticore_iam_credentials.email AND m.active=1) RETURNING email) INSERT INTO rticore_iam_audit(email,action) SELECT email,'enrolled' FROM changed RETURNING email").bind(hash,step,row.email,tokenHash(token)).first();
+ const done=await db.prepare("WITH changed AS (UPDATE rticore_iam_credentials SET password_hash=?,last_totp_step=?,invite_hash=NULL,invite_expires=NULL,enrolled_at=now() WHERE email=? AND invite_hash=? AND invite_expires>now() AND enrolled_at IS NULL AND EXISTS(SELECT 1 FROM rticore_members m WHERE m.email=rticore_iam_credentials.email AND m.active=1) RETURNING email) INSERT INTO rticore_iam_audit(email,action) SELECT email,'enrolled' FROM changed RETURNING email").bind(hash,step,row.email,tokenHash(token)).first();
+ return done?row.email:null;
 }
+export const enroll=async(db:D1DB,token:unknown,password:unknown,otp:unknown)=>await enrollBusiness(db,token,password,otp)!==null;
 export type LoginResult={status:'verified';token:string;email:string}|{status:'rejected'|'rate_limited'};
 const rejected:LoginResult={status:'rejected'};
 export async function loginBusinessResult(db:D1DB,emailInput:unknown,password:unknown,otp:unknown,cookieHeader:string|null=null):Promise<LoginResult>{
