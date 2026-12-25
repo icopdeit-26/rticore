@@ -15,7 +15,9 @@ test('device marker is bound to one account, tamper-evident and time-limited',()
   const d=load('iam-device-trust'),now=1_800_000_000_000,email='qa@example.invalid';
   const marker=d.issueDeviceMarker(email,now,key),cookie=v=>d.DEVICE_COOKIE+'='+v;
   assert.ok(d.trustedDevice(cookie(marker),email,now,key));
-  assert.ok(!marker.includes('qa')&&!marker.includes('example'));
+  // Random base64url can contain any short word by chance, so check the exact shape and whole encodings.
+  assert.match(marker,/^[A-Za-z0-9_-]{22}\.\d{10}\.[A-Za-z0-9_-]{43}$/);
+  for(const form of ['utf8','base64url','hex'])assert.ok(!marker.includes(Buffer.from(email).toString(form)),form);
   assert.equal(d.trustedDevice(cookie(marker),'other@example.invalid',now,key),null);
   assert.equal(d.trustedDevice(cookie(marker),email,now,randomBytes(32)),null);
   assert.equal(d.trustedDevice(cookie(marker),email,now+(d.DEVICE_TTL_SECONDS+1)*1000,key),null);

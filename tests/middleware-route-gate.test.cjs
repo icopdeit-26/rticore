@@ -51,14 +51,14 @@ const blocked = [
 test('existing D1 routes plus authenticated 0026 enterprise handlers are reachable', () => {
   for (const path of permitted) {
     assert.equal(isEnabledD1ApiRoute(path), true, path);
-    assert.equal(middleware({ nextUrl: { pathname: path } }).status, 200, path);
+    assert.equal(middleware({ nextUrl: { pathname: path }, headers: new Headers() }).status, 200, path);
   }
 });
 
 test('legacy/unreviewed APIs and misleading prefix paths remain fail-closed', () => {
   for (const path of blocked) {
     assert.equal(isEnabledD1ApiRoute(path), false, path);
-    const result = middleware({ nextUrl: { pathname: path } });
+    const result = middleware({ nextUrl: { pathname: path }, headers: new Headers() });
     assert.equal(result.status, 503, path);
     assert.equal(result.headers['Cache-Control'], 'no-store');
   }
@@ -91,10 +91,10 @@ test('feature governance route is exact, native-only and independently authentic
  runtimeEnv.RTICORE_RUNTIME='hostinger';
  try{
   assert.equal(isEnabledD1ApiRoute(path),true);
-  assert.equal(middleware({nextUrl:{pathname:path}}).status,200);
+  assert.equal(middleware({nextUrl:{pathname:path},headers:new Headers()}).status,200);
   for(const p of [path+'/',path+'/debug',path+'-extra','/api/admin/unknown']){
    assert.equal(isEnabledD1ApiRoute(p),false,p);
-   assert.equal(middleware({nextUrl:{pathname:p}}).status,503,p);
+   assert.equal(middleware({nextUrl:{pathname:p},headers:new Headers()}).status,503,p);
   }
  }finally{delete runtimeEnv.RTICORE_RUNTIME;}
  const api=fs.readFileSync(base+'/src/app/api/admin/feature-flags/route.ts','utf8');
@@ -126,4 +126,39 @@ test('documents get a fresh nonce policy that a client header cannot choose; API
  try{const r=middleware(request('/login'));assert.equal(r.headers.get('content-security-policy'),null);assert.match(r.headers.get('content-security-policy-report-only'),/nonce-/);}
  finally{delete runtimeEnv.RTICORE_CSP_MODE;}
  const page=config.matcher.find(m=>typeof m==='object');assert.ok(page.missing.some(m=>m.key==='next-router-prefetch'));
+});
+
+test('public hosting previews are refused before any page, login or API handler runs', () => {
+  const visit=(path,headers)=>middleware({url:'https://0.0.0.0:3000'+path,nextUrl:{pathname:path},headers:new Headers(headers)});
+  const previews=[
+    {host:'knowing-purple-nightingale-94.hostingersite.com'},
+    {host:'PREVIEW.HostingerSite.com:443'},
+    {host:'preview.hostingersite.com.'},
+    {host:'127.0.0.1:3000','x-forwarded-host':'preview.hostingersite.com'},
+    {host:'127.0.0.1:3000','x-forwarded-host':'edge.internal, preview.hostingersite.com'},
+  ];
+  for(const headers of previews)for(const path of ['/','/login','/sales/pipeline','/portal/flexguard','/api/health/ready','/api/business-auth','/api/boq','/api/tenders']){
+    const r=visit(path,headers);
+    assert.equal(r.status,503,JSON.stringify(headers)+path);
+    assert.match(r.body.message,/pratinjau/);
+    assert.equal(r.headers['Cache-Control'],'no-store');
+  }
+  // Prefetch requests skip the document matcher, so previews need a host matcher of their own.
+  const hostMatcher=sandboxModule.exports.config.matcher.find(m=>m.has?.some(h=>h.type==='host'));
+  assert.equal(hostMatcher.source,'/:path*');assert.equal(hostMatcher.missing,undefined);
+  const pattern=new RegExp('^'+hostMatcher.has[0].value+'$');
+  assert.ok(pattern.test('knowing-purple-nightingale-94.hostingersite.com'));
+  for(const host of ['rticore.store','www.rticore.store','localhost','hostingersite.com.example.id'])assert.ok(!pattern.test(host),host);
+  // The live site, local development and look-alike names keep working.
+  runtimeEnv.RTICORE_PUBLIC_ORIGIN='https://rticore.store';
+  try{
+    for(const headers of previews)assert.equal(visit('/login',headers).status,503,JSON.stringify(headers));
+    // Whatever a proxy puts in Host, a request for the official site is never mistaken for a preview.
+    for(const headers of [{host:'alias.hostingersite.com','x-forwarded-host':'rticore.store'},{host:'rticore.store:443','x-forwarded-host':'alias.hostingersite.com'}])assert.equal(visit('/login',headers).status,200,JSON.stringify(headers));
+    for(const host of ['rticore.store.hostingersite.com','xrticore.store.hostingersite.com'])assert.equal(visit('/login',{host}).status,503,host);
+  }finally{delete runtimeEnv.RTICORE_PUBLIC_ORIGIN;}
+  for(const headers of [{host:'rticore.store'},{host:'www.rticore.store'},{host:'127.0.0.1:3000','x-forwarded-host':'rticore.store'},{host:'localhost:3000'},{host:'hostingersite.com.example.id'},{host:'nothostingersite.com'},{}]){
+    assert.equal(visit('/login',headers).status,200,JSON.stringify(headers));
+    assert.equal(visit('/api/health/ready',headers).status,200,JSON.stringify(headers));
+  }
 });

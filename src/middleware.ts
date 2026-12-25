@@ -84,7 +84,29 @@ function nextPage(request: NextRequest) {
   return response;
 }
 
+/**
+ * RTICORE is served only from its official origin. Hosting previews of open pull requests
+ * (*.hostingersite.com) exist to show that a build succeeds, not as a second entrance, so they are
+ * refused before any page or API runs. Defence in depth: keep previews turned off in hPanel as well,
+ * because a pull request can change this file. A request that also names the official host is always
+ * served, so an unusual proxy setup can never take the live site down.
+ */
+export function isHostingPreviewRequest(headers: Headers, env: Record<string, string | undefined> = process.env): boolean {
+  const hosts = ['host', 'x-forwarded-host']
+    .flatMap(name => (headers.get(name) || '').split(','))
+    .map(value => value.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, ''));
+  const official = /^https:\/\/([^/:]+)/.exec(env.RTICORE_PUBLIC_ORIGIN || '')?.[1];
+  if (official && hosts.includes(official)) return false;
+  return hosts.some(host => /(?:^|\.)hostingersite\.com$/.test(host));
+}
+
 export function middleware(request: NextRequest) {
+  if (isHostingPreviewRequest(request.headers)) {
+    return NextResponse.json(
+      { success: false, message: 'Situs pratinjau dinonaktifkan. Gunakan alamat resmi RTICORE.' },
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex' } },
+    );
+  }
   // Redirect anonymous native root before React streaming can turn redirect into a 200 HTML response.
   // Cookie shape is only a routing hint; the server root still verifies the actual database session.
   if (request.nextUrl.pathname === '/') {
@@ -118,5 +140,7 @@ export const config = {
         { type: 'header', key: 'purpose', value: 'prefetch' },
       ],
     },
+    // Hosting previews: every path, including the prefetches and assets excluded above.
+    { source: '/:path*', has: [{ type: 'host', value: '(?:.*\\.)?hostingersite\\.com' }] },
   ],
 };
