@@ -74,3 +74,43 @@ test('upload and AI endpoints enforce access, origin and consent UI', () => {
   assert.match(page, /\.pdf,\.docx,\.txt/);
   assert.match(page, /x-rticore-ai-admin/);
 });
+
+test('DOCX limit counts inflated bytes, not the size declared by the archive', async () => {
+  const JSZip = require('jszip'), { extractScopingDocument } = await scoping();
+  const build = async (xml) => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types/>');
+    zip.file('word/document.xml', xml);
+    return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  };
+  // 64 MB of blanks compress to a few KB; both ZIP headers then claim 100 bytes.
+  const bytes = await build(Buffer.alloc(64 * 1024 * 1024, 0x20));
+  for (let i = 0; i < bytes.length - 46; i++) {
+    const signature = bytes.readUInt32LE(i);
+    const central = signature === 0x02014b50, local = signature === 0x04034b50;
+    if (!central && !local) continue;
+    const name = i + (central ? 46 : 30), length = bytes.readUInt16LE(i + (central ? 28 : 26));
+    if (bytes.subarray(name, name + length).toString() === 'word/document.xml') bytes.writeUInt32LE(100, i + (central ? 24 : 22));
+  }
+  assert.ok(bytes.length < 256 * 1024);
+  await assert.rejects(extractScopingDocument(new File([bytes], 'rks.docx')), /DOCX terlalu besar/);
+  const valid = await build('<w:p><w:t>Ruang lingkup layanan – pengujian</w:t></w:p>'.repeat(2000));
+  const result = await extractScopingDocument(new File([valid], 'rks.docx'));
+  assert.ok(result.text.startsWith('Ruang lingkup layanan – pengujian'));
+});
+
+test('PDF expansion is measured before parsing, including nested compression', async () => {
+  const { deflateSync } = require('node:zlib');
+  const { assertPdfExpansionLimit } = await import(pathToFileURL(join(root, 'src/lib/pdf-expansion-limit.ts')).href);
+  const route = source('src/app/api/scoping/upload/route.ts');
+  assert.ok(route.indexOf('assertPdfExpansionLimit(new') < route.indexOf('await extractScopingDocument(file)'));
+  assert.doesNotMatch(source('src/lib/scoping-upload.ts'), /node:/, 'browser preview shares this module');
+  const pdf = data => Buffer.concat([Buffer.from('%PDF-1.4\n4 0 obj<</Filter/FlateDecode>>stream\r\n'), data, Buffer.from('\nendstream endobj')]);
+  const bomb = deflateSync(Buffer.alloc(65 * 1024 * 1024, 0x20), { level: 9 });
+  assert.ok(bomb.length < 256 * 1024);
+  assert.throws(() => assertPdfExpansionLimit(pdf(bomb)), /PDF terlalu besar/);
+  assert.throws(() => assertPdfExpansionLimit(pdf(deflateSync(bomb))), /PDF terlalu besar/);
+  assert.throws(() => assertPdfExpansionLimit(Buffer.concat(Array(5).fill(pdf(deflateSync(Buffer.alloc(1000))))), 2000, 4000), /PDF terlalu besar/);
+  assert.doesNotThrow(() => assertPdfExpansionLimit(pdf(deflateSync(Buffer.alloc(1024 * 1024)))));
+  assert.doesNotThrow(() => assertPdfExpansionLimit(pdf(Buffer.from('BT (uncompressed) Tj ET'))));
+});

@@ -4,6 +4,7 @@ import { authorizeBoQ, privateHeaders } from '@/lib/boq-auth';
 import { validateBoQ, boqTotals, can, boqReadRoles } from '@/lib/boq-domain';
 import { checkBoqLink } from '@/lib/sales-boq-link';
 import {atomicSales} from '@/lib/sales-transactions';
+import {isDatabaseConflict,isDatabaseError} from '@/lib/db-error';
 export const dynamic='force-dynamic';
 type Row={id:string;tenant_id:string;customer_name:string;project_name:string;quotation_number:string;service_type:string;opportunity_id:string|null;version:number;status:string;vat_rate:number;payment_terms:string;line_items_json:string;cost_items_json:string;notes:string|null;created_by:string;updated_by:string;approved_by:string|null;created_at:string;updated_at:string};
 const respond=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:privateHeaders});
@@ -48,5 +49,5 @@ export async function POST(req:Request){
   .bind(crypto.randomUUID(),'defendit360',id,'CREATE',email)]);
   const row=await db.prepare('SELECT * FROM rticore_boq WHERE id=?').bind(id).first<Row>();
   return respond({success:true,boq:visible(row!,role)},201);
- }catch(e){const m=e instanceof Error?e.message:'Gagal menyimpan BoQ';return problem(m,m.includes('UNIQUE constraint')?409:400);}
+ }catch(e){if(isDatabaseConflict(e))return problem('Nomor quotation dan versi sudah digunakan, atau Opportunity berubah. Muat ulang sebelum menyimpan.',409);if(isDatabaseError(e))return problem('BoQ belum tersimpan; database tidak tersedia.',503);if(e instanceof SyntaxError)return problem('JSON tidak valid');return problem(e instanceof Error?e.message:'Gagal menyimpan BoQ');}
 }

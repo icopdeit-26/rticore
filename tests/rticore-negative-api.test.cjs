@@ -49,6 +49,7 @@ function route(file,role,email,db,additional={}){
   '@/lib/sales-workflow':sales,
   '@/lib/transaction-money':compiledDomain('transaction-money'),
   '@/lib/sales-transactions':domain('sales-transactions'),
+  '@/lib/db-error':domain('db-error'),
   '@/lib/indonesia-postal':{canonicalPostalFields:async(_db,fields)=>fields},
   // Stubs are limited to collaborators not reached by these deny-before-side-effect tests.
   '@/lib/document-vault':{requireVaultDocument:async()=>{throw Error('Unauthorized original lookup reached');},authenticateWonOriginals:async()=>{throw Error('Unauthorized Won original lookup reached');},vaultError:()=>{throw Error('Unexpected Vault error handler');}},

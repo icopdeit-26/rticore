@@ -2,6 +2,7 @@ import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import { NextResponse } from 'next/server';
 import { authorizeBoQ, privateHeaders } from '@/lib/boq-auth';
 import { extractScopingDocument, MAX_SCOPING_FILE_BYTES } from '@/lib/scoping-upload';
+import { assertPdfExpansionLimit } from '@/lib/pdf-expansion-limit';
 
 const json = (data: unknown, status = 200) =>
   NextResponse.json(data, { status, headers: privateHeaders });
@@ -27,6 +28,8 @@ export async function POST(req: Request) {
     const form = await req.formData();
     const file = form.get('file');
     if (!(file instanceof File)) return json({ success: false, message: 'Pilih file RKS/KAK terlebih dahulu.' }, 400);
+    if (file.size > MAX_SCOPING_FILE_BYTES) throw new Error('Maksimum ukuran file 8 MB.');
+    if (/\.pdf$/i.test(file.name)) assertPdfExpansionLimit(new Uint8Array(await file.arrayBuffer()));
     const result = await extractScopingDocument(file);
     return json({
       success: true,
@@ -41,7 +44,7 @@ export async function POST(req: Request) {
     const message = error instanceof Error ? error.message : 'Dokumen gagal dibaca.';
     if (/8 MB|ukuran file/i.test(message)) return json({ success: false, message }, 413);
     if (/Format tidak didukung/i.test(message)) return json({ success: false, message }, 415);
-    if (/PDF melebihi|DOCX terlalu besar/i.test(message)) return json({ success: false, message }, 422);
+    if (/PDF melebihi|(?:PDF|DOCX) terlalu besar/i.test(message)) return json({ success: false, message }, 422);
     if (/File kosong|PDF|DOCX|TXT|OCR|teks|format/i.test(message)) return json({ success: false, message }, 422);
     return json({ success: false, message: 'Dokumen tidak dapat diproses. Periksa bahwa file tidak rusak atau terkunci.' }, 422);
   }

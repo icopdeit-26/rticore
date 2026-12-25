@@ -6,14 +6,17 @@ const sourceRoot = fileURLToPath(new URL('./src/', import.meta.url));
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  // Baseline browser hardening; full script CSP requires separate nonce/browser acceptance.
+  // Baseline for every response. HTML documents additionally get a nonce script policy in src/middleware.ts.
   async headers() {
     return [{ source: '/:path*', headers: [
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'X-Frame-Options', value: 'DENY' },
       { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
       { key: 'Referrer-Policy', value: 'no-referrer' },
-      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), browsing-topics=()' },
+      { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+      { key: 'Cross-Origin-Resource-Policy', value: 'same-site' },
+      { key: 'X-Permitted-Cross-Domain-Policies', value: 'none' },
       { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
     ] }];
   },
