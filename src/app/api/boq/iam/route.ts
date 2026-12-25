@@ -3,6 +3,7 @@ import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {nativeRequestOriginAllowed} from '@/lib/native-session';
 import {readBoundedJSON,RequestBodyError} from '@/lib/bounded-json';
 import {validEmail} from '@/lib/business-iam-crypto';
+import {recordIamSecurityEvent} from '@/lib/iam-security-log';
 import {adminIamActions,adminIamStatus,adminIamStepUpResult,adminIamMutation,type AdminIamAction} from '@/lib/admin-business-iam';
 export const dynamic='force-dynamic';
 export const runtime='nodejs';
@@ -37,6 +38,7 @@ export async function POST(req:Request){
   const config=mail?.inviteMailConfig();
   if(emailDelivery&&!config)return out({success:false,message:'Pengiriman email undangan belum dikonfigurasi. Pilih metode manual.'},503);
   const verification=await adminIamStepUpResult(i.db,i.email,p.password,p.otp);
+  if(verification!=='verified')recordIamSecurityEvent(verification==='rate_limited'?'admin_step_up_rate_limited':'admin_step_up_rejected',i.email);
   if(verification==='rate_limited')return out({success:false,code:'IAM_RATE_LIMITED',message:'Batas verifikasi tercapai. Tunggu hingga 15 menit sebelum mencoba lagi.'},429);
   if(verification==='invalid_credentials')return out({success:false,code:'IAM_INVALID_CREDENTIALS',message:'Verifikasi administrator gagal. Periksa password akun yang sedang login dan format OTP enam digit.'},403);
   if(verification==='invalid_otp')return out({success:false,code:'IAM_INVALID_OTP',message:'Kode autentikator tidak cocok atau kedaluwarsa. Aktifkan tanggal dan waktu otomatis pada ponsel, lalu gunakan kode RTICORE yang baru.'},403);
