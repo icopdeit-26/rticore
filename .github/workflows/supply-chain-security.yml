@@ -1,0 +1,66 @@
+name: Supply chain security
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # 02:20 WIB daily: catches advisories published after the last merge.
+    - cron: '20 19 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: supply-chain-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install checksum-verified Gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/gitleaks" && tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks" gitleaks
+      - name: Secret scan of the full reachable history (values redacted)
+        run: '"$RUNNER_TEMP/gitleaks/gitleaks" git --no-banner --redact=100 .'
+      - name: High-confidence scan of tracked files
+        if: always()
+        run: node --test tests/security-secret-scan.test.mjs && node scripts/security-secret-scan.mjs
+      - name: Install the locked dependency graph
+        if: always()
+        run: npm ci --no-audit --no-fund
+      - name: Vulnerability audit, runtime and build dependencies
+        if: always()
+        run: npm audit --audit-level=high
+      - name: Registry signatures and provenance
+        if: always()
+        run: npm audit signatures
+      - name: CycloneDX SBOM for this commit
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/sbom
+          npm sbom --sbom-format cyclonedx --sbom-type application > artifacts/sbom/rticore.cdx.json
+          node -e "const b=require('./artifacts/sbom/rticore.cdx.json');if(b.bomFormat!=='CycloneDX'||b.components.length<50)process.exit(1);console.log('SBOM components:',b.components.length)"
+          sha256sum artifacts/sbom/rticore.cdx.json | tee artifacts/sbom/rticore.cdx.json.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: rticore-sbom-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/sbom/
+          if-no-files-found: error
+          retention-days: 90

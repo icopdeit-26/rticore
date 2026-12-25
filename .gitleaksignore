@@ -1,0 +1,23 @@
+# Reviewed 2026-12-25: identifiers, property names and synthetic test values, not credentials.
+# Each entry pins one commit, file, rule and line. Never add a real secret here: rotate it instead.
+172af79102c661050e787f22537b8ca592da81fe:scripts/cams-docking-staging-e2e.mjs:generic-api-key:7
+45bf9f4407125e4e31ba0e0b87ad81a0a67ee7a2:tests/india-erp-enterprise-extensions.test.cjs:generic-api-key:132
+4bfdc3d0a13a76f6f6f86b52f0f52a5bde1c685a:tests/enterprise-v4-batch19-20.test.cjs:generic-api-key:120
+4d4e4b81ae77fc50c21c319c83cecd0613a5524c:src/lib/rti/parameters.ts:generic-api-key:68
+4f665b1ff7199676373826ce6d03d091839a8942:.github/workflows/rticore-ai-real-provider-uat.yml:generic-api-key:34
+4f665b1ff7199676373826ce6d03d091839a8942:tests/rticore-erp-enterprise-extensions.test.cjs:generic-api-key:132
+4f665b1ff7199676373826ce6d03d091839a8942:tests/rticore-operational-release-gate.test.cjs:generic-api-key:14
+4f665b1ff7199676373826ce6d03d091839a8942:wrangler.jsonc:generic-api-key:25
+5a0584187063f257fc3409cd89f00d3f8ea497e6:tests/india-erp-enterprise-extensions.test.cjs:generic-api-key:132
+5eead1d9642a9412bebec63510db7a97a9c47e67:tests/business-iam-postgres.test.cjs:generic-api-key:153
+61621c3dd86dcb23f22ba4a9aeca6ba32e901cfd:tests/flexguard-enterprise-uat.test.cjs:generic-api-key:207
+61621c3dd86dcb23f22ba4a9aeca6ba32e901cfd:tests/flexguard-enterprise-uat.test.cjs:generic-api-key:93
+691bc742e21c81ff363b858c34a8424e8e7131fc:.github/workflows/india-ai-real-provider-uat.yml:generic-api-key:35
+7faea239d4b73a8c659d7b7a043aeb3fa237d7c2:tests/business-iam-postgres.test.cjs:generic-api-key:136
+afae859a2a45928354986394a40b8b3f3363a49c:wrangler.jsonc:generic-api-key:25
+b3dd98c1eef37657ccdaa016365125ff58cbbce8:src/lib/rti/parameters.ts:generic-api-key:82
+b85509059560bcce5fa63b6a0418a7f3cbfc885d:tests/india-operational-release-gate.test.cjs:generic-api-key:14
+ca710dd186111d1678edfc4dfb9fab8c2a183134:tests/india-erp-enterprise-extensions.test.cjs:generic-api-key:132
+cdff6bfbc041eaa7531df9dabba79da1cd0bec7d:src/app/api/marketing/campaigns/route.ts:generic-api-key:58
+db50d121d9be960212805fc6ca159fff307f75b7:tests/business-iam-postgres.test.cjs:generic-api-key:111
+e5e7ace26ca6063812d0ce9299e97a28970487d5:tests/rti-finance-uat-520.test.cjs:generic-api-key:2040
