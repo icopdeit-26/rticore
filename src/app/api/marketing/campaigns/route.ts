@@ -1,3 +1,4 @@
+import {isDatabaseConflict,isDatabaseError} from '@/lib/db-error';
 import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
@@ -84,7 +85,7 @@ export async function POST(req:Request){
     ]);
     return reply({success:true,id,code:v.code,status:v.status},201);
    }catch(error){
-    const duplicateCode=/UNIQUE constraint failed.*rticore_marketing_campaigns\.(?:tenant_id|code)/i.test(String(error));
+    const duplicateCode=/UNIQUE constraint failed.*rticore_marketing_campaigns\.(?:tenant_id|code)|duplicate key value violates unique constraint "rticore_marketing_campaigns_tenant_id_code_key"/i.test(String(error));
     if(!duplicateCode||!isAutoCampaignCode(v.code)||attempt===3)throw error;
     v={...v,code:generateCampaignCode()};
    }
@@ -92,7 +93,8 @@ export async function POST(req:Request){
   return fail('Kode Campaign belum dapat dibuat. Ulangi pendaftaran.',503);
  }catch(e){
   const err=String(e);
-  if(/UNIQUE|constraint failed/i.test(err))return fail('Kode Campaign sudah digunakan atau constraint database tidak terpenuhi',409);
+  if(isDatabaseConflict(e))return fail('Kode Campaign sudah digunakan atau constraint database tidak terpenuhi',409);
+  if(isDatabaseError(e))return fail('Penyimpanan Campaign gagal. Periksa migrasi atau koneksi database.',503);
   if(/Campaign|Tanggal|Email|Anggaran|Kode|Nama/i.test(err))return fail(e instanceof Error?e.message:'Data Campaign tidak valid',422);
   return fail('Penyimpanan Campaign gagal. Periksa migrasi atau koneksi D1.',503);
  }
@@ -135,7 +137,8 @@ export async function PATCH(req:Request){
   return reply({success:true,id:body.id,revision:revision+1,status:v.status});
  }catch(e){
   const err=String(e);
-  if(/UNIQUE|constraint failed/i.test(err))return fail('Data Campaign bertentangan dengan data lain',409);
+  if(isDatabaseConflict(e))return fail('Data Campaign bertentangan dengan data lain',409);
+  if(isDatabaseError(e))return fail('Campaign gagal diubah. Periksa data atau koneksi database.',503);
   if(/Campaign|Tanggal|Email|Anggaran|Kode|Nama/i.test(err))return fail(e instanceof Error?e.message:'Data Campaign tidak valid',422);
   return fail('Campaign gagal diubah. Periksa data atau koneksi D1.',503);
  }
@@ -186,7 +189,7 @@ export async function DELETE(req:Request){
    return fail('Campaign berubah atau telah terhubung ke Lead. Muat ulang.',409);
   return reply({success:true,id:current.id,code:current.code,deleted:true});
  }catch(e){
-  if(/FOREIGN KEY constraint failed|constraint failed/i.test(String(e)))
+  if(isDatabaseConflict(e))
    return fail('Campaign sedang digunakan transaksi lain. Penghapusan ditolak.',409);
   return fail('Campaign gagal dihapus. Periksa koneksi D1 dan ulangi.',503);
  }

@@ -44,6 +44,46 @@ export function isEnabledD1ApiRoute(path: string): boolean {
   return D1_ROUTES.has(path) || path.startsWith('/api/finance/') || path.startsWith('/api/erp/') || path.startsWith('/api/boq/') || path.startsWith('/api/sales/');
 }
 
+/**
+ * Per-request script policy for HTML documents. Next.js reads the nonce from the request header and
+ * applies it to its own scripts; every page renders dynamically, so no cached nonce can be reused.
+ * Inline style attributes come from React markup, hence 'unsafe-inline' for styles only.
+ * RTICORE_CSP_MODE=report-only is the operator rollback switch; the static baseline in
+ * next.config.mjs (frame-ancestors, object-src, base-uri) stays enforced in either mode.
+ */
+export function pageContentSecurityPolicy(nonce: string, env: Record<string, string | undefined> = process.env): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}`,
+    "script-src-attr 'none'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+    ...(env.RTICORE_RUNTIME === 'hostinger' ? ['upgrade-insecure-requests'] : []),
+  ].join('; ');
+}
+
+function nextPage(request: NextRequest) {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  const policy = pageContentSecurityPolicy(btoa(String.fromCharCode(...bytes)));
+  const header = process.env.RTICORE_CSP_MODE === 'report-only' ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy';
+  const headers = new Headers(request.headers);
+  // Never let a client choose the nonce that Next.js will stamp on scripts.
+  headers.delete('content-security-policy');
+  headers.delete('content-security-policy-report-only');
+  headers.set(header, policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set(header, policy);
+  return response;
+}
+
 export function middleware(request: NextRequest) {
   // Redirect anonymous native root before React streaming can turn redirect into a 200 HTML response.
   // Cookie shape is only a routing hint; the server root still verifies the actual database session.
@@ -56,8 +96,9 @@ export function middleware(request: NextRequest) {
         return response;
       }
     }
-    return NextResponse.next();
+    return nextPage(request);
   }
+  if (!/^\/api(?:\/|$)/.test(request.nextUrl.pathname)) return nextPage(request);
   if (isEnabledD1ApiRoute(request.nextUrl.pathname)) return NextResponse.next();
   return NextResponse.json(
     { success: false, message: 'API demo nonpersisten dinonaktifkan hingga migrasi otorisasi selesai.' },
@@ -65,4 +106,17 @@ export function middleware(request: NextRequest) {
   );
 }
 
-export const config = { matcher: ['/', '/api/:path*'] };
+export const config = {
+  matcher: [
+    '/',
+    '/api/:path*',
+    // HTML documents only: build assets, public images and router prefetches need no nonce.
+    {
+      source: '/((?!api(?:/|$)|_next/static|_next/image|icon\\.png|logo-rti-[a-z]+\\.(?:png|jpeg)).*)',
+      missing: [
+        { type: 'header', key: 'next-router-prefetch' },
+        { type: 'header', key: 'purpose', value: 'prefetch' },
+      ],
+    },
+  ],
+};

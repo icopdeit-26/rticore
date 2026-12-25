@@ -166,6 +166,7 @@ test('Campaign registration API persists valid active Owner, rejects unknown Own
   if(p==='@/lib/sales-workflow')return domain('sales-workflow');
   if(p==='@/lib/marketing-campaign')return campaign;
   if(p==='@/lib/native-session')return domain('native-session');
+  if(p==='@/lib/db-error')return domain('db-error');
   throw Error('Unexpected campaign route import '+p);
  },mod,mod.exports);
  const call=async(method,email,payload)=>{

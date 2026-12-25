@@ -8,6 +8,8 @@ for(const path of ['/login','/api/health/live','/api/wallets']){
  assert.equal(r.headers.get('x-frame-options'),'DENY',path);
  assert.match(r.headers.get('content-security-policy')||'',/frame-ancestors 'none'/);
  assert.equal(r.headers.get('referrer-policy'),'no-referrer',path);
+ assert.equal(r.headers.get('cross-origin-opener-policy'),'same-origin',path);
+ if(path==='/login'){const nonce=/'nonce-([^']+)'/.exec(r.headers.get('content-security-policy')||'')?.[1];assert.ok(nonce,'page nonce policy');const html=await r.clone().text(),scripts=html.match(/<script[^>]*>/g)||[];assert.ok(scripts.length>0&&scripts.every(tag=>tag.includes('nonce="'+nonce+'"')),'every script carries the page nonce');}
  assert.equal(r.headers.get('x-powered-by'),null,path);
  if(path==='/api/wallets')assert.equal(r.status,503);
  if(path==='/login')assert.equal(r.status,200);

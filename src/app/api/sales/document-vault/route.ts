@@ -2,6 +2,7 @@ import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders,type D1DB} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {canReadDeal} from '@/lib/sales-access';
+import {isDatabaseConflict} from '@/lib/db-error';
 import {atomicSales,dealGuard,salesAudit,type FlowDeal} from '@/lib/sales-transactions';
 import {pmOwnsProject} from '@/lib/service-operations';
 import {isOffenseRole,offenseOnProject} from '@/lib/offense-team';
@@ -116,7 +117,7 @@ export async function POST(req:Request){
    event(db,opp,'library',doc.id,'UPLOAD',email,role,name)
   ]);
   return res({success:true,id:doc.id,version,reference:'library:'+doc.id,sha256:doc.sha256,file_name:name,byte_length:bytes.length},201);
- }catch(e){if(String(e).includes('TOO_LARGE'))return deny('File maksimum 8 MB',413);if(/FLOW_CONFLICT|UNIQUE constraint/.test(String(e)))return deny('Versi dokumen berubah; muat ulang.',409);const x=vaultError(e);return deny(x.message,x.status);}
+ }catch(e){if(String(e).includes('TOO_LARGE'))return deny('File maksimum 8 MB',413);if(isDatabaseConflict(e))return deny('Versi dokumen berubah; muat ulang.',409);const x=vaultError(e);return deny(x.message,x.status);}
 }
 export async function PATCH(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;
@@ -155,5 +156,5 @@ export async function PATCH(req:Request){
    event(db,opp,source as 'release'|'library',docId,action,email,role,reason)
   ]);
   return res({success:true,id:docId,action,retention_until:field==='retention_until'?value:doc.retention_until,legal_hold:field==='legal_hold'?value:doc.legal_hold});
- }catch(e){if(/FLOW_CONFLICT|CHECK constraint/.test(String(e)))return deny('Kebijakan berubah; muat ulang sebelum menyimpan.',409);const x=vaultError(e);return deny(x.message,x.status);}
+ }catch(e){if(isDatabaseConflict(e))return deny('Kebijakan berubah; muat ulang sebelum menyimpan.',409);const x=vaultError(e);return deny(x.message,x.status);}
 }
