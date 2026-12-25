@@ -9,7 +9,7 @@ export type AdminIamAction=typeof adminIamActions[number];
 export type AdminIamStepUpResult='verified'|'invalid_credentials'|'invalid_otp'|'stale_otp_or_credentials'|'rate_limited';
 export async function adminIamStepUpResult(db:D1DB,actor:string,password:unknown,otp:unknown):Promise<AdminIamStepUpResult>{
  if(!validPassword(password)||typeof otp!=='string'||!/^\d{6}$/.test(otp))return 'invalid_credentials';
- if(!await rateAllowed(db,'admin-iam',actor))return 'rate_limited';
+ if(!await rateAllowed(db,'admin-iam',actor,'known'))return 'rate_limited';
  const c=await db.prepare("SELECT c.password_hash,c.totp_cipher FROM rticore_iam_credentials c JOIN rticore_members m ON m.email=c.email WHERE c.email=? AND c.enrolled_at IS NOT NULL AND m.active=1 AND m.role='admin'").bind(actor).first<{password_hash:string;totp_cipher:string}>();
  if(!c||!await verifyPassword(password,c.password_hash))return 'invalid_credentials';
  // Only a verified administrator password may receive OTP-specific guidance.
