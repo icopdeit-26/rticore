@@ -150,6 +150,13 @@ test('public hosting previews are refused before any page, login or API handler 
   assert.ok(pattern.test('knowing-purple-nightingale-94.hostingersite.com'));
   for(const host of ['rticore.store','www.rticore.store','localhost','hostingersite.com.example.id'])assert.ok(!pattern.test(host),host);
   // The live site, local development and look-alike names keep working.
+  runtimeEnv.RTICORE_PUBLIC_ORIGIN='https://rticore.store';
+  try{
+    for(const headers of previews)assert.equal(visit('/login',headers).status,503,JSON.stringify(headers));
+    // Whatever a proxy puts in Host, a request for the official site is never mistaken for a preview.
+    for(const headers of [{host:'alias.hostingersite.com','x-forwarded-host':'rticore.store'},{host:'rticore.store:443','x-forwarded-host':'alias.hostingersite.com'}])assert.equal(visit('/login',headers).status,200,JSON.stringify(headers));
+    for(const host of ['rticore.store.hostingersite.com','xrticore.store.hostingersite.com'])assert.equal(visit('/login',{host}).status,503,host);
+  }finally{delete runtimeEnv.RTICORE_PUBLIC_ORIGIN;}
   for(const headers of [{host:'rticore.store'},{host:'www.rticore.store'},{host:'127.0.0.1:3000','x-forwarded-host':'rticore.store'},{host:'localhost:3000'},{host:'hostingersite.com.example.id'},{host:'nothostingersite.com'},{}]){
     assert.equal(visit('/login',headers).status,200,JSON.stringify(headers));
     assert.equal(visit('/api/health/ready',headers).status,200,JSON.stringify(headers));
