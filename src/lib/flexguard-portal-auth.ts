@@ -6,7 +6,8 @@ export function portalKey(){const key=process.env.RTICORE_PORTAL_IAM_KEY;if(!key
 function cookieToken(header:string|null){const rows=(header||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(PORTAL_COOKIE+'='));if(rows.length!==1)return null;const t=rows[0].slice(PORTAL_COOKIE.length+1);return validToken(t)?t:null;}
 async function rate(db:D1DB,kind:string,identity:string){
  const sql='INSERT INTO rticore_native_fg_portal_rate(bucket,window_id,attempts) VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET attempts=CASE WHEN rticore_native_fg_portal_rate.window_id=excluded.window_id THEN rticore_native_fg_portal_rate.attempts+1 ELSE 1 END,window_id=excluded.window_id WHERE rticore_native_fg_portal_rate.window_id<>excluded.window_id OR rticore_native_fg_portal_rate.attempts<? RETURNING attempts';
- return !!await db.prepare(sql).bind('global',Math.floor(Date.now()/60000),60).first()&&!!await db.prepare(sql).bind(kind+':'+tokenHash(identity).slice(0,3),Math.floor(Date.now()/900000),5).first();
+ // Identity first: attempts already blocked for one account must not drain the shared ceiling.
+ return !!await db.prepare(sql).bind(kind+':'+tokenHash(identity).slice(0,4),Math.floor(Date.now()/900000),5).first()&&!!await db.prepare(sql).bind('global:'+(kind==='login'?'login':'enroll'),Math.floor(Date.now()/60000),60).first();
 }
 const eligibility="a.active AND NOT EXISTS(SELECT 1 FROM rticore_members m WHERE lower(m.email)=a.email) AND EXISTS(SELECT 1 FROM rticore_native_fg_portal_grant g WHERE g.email=a.email AND rticore_native_fg_portal_allowed(g.tenant_id,g.legal_entity_id,g.wallet_id,a.email))";
 const credential="SELECT c.email,c.password_hash,c.totp_cipher FROM rticore_native_fg_portal_credential c JOIN rticore_native_fg_portal_account a ON a.email=c.email WHERE "+eligibility+" AND ";
