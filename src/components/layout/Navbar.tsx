@@ -42,6 +42,7 @@ interface NavbarProps {
   desktopMenuOpen: boolean;
   mobileMenuOpen: boolean;
   onToggleMenu: () => void;
+  accountSecurity?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -52,6 +53,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   desktopMenuOpen,
   mobileMenuOpen,
   onToggleMenu,
+  accountSecurity = false,
 }) => {
   const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
   // Prevent a server-rendered trigger from accepting a click before hydration.
@@ -249,6 +251,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="absolute right-0 top-[calc(100%+8px)] z-[90] max-h-[min(78dvh,34rem)] w-[min(19rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-xl">
                 <p className="break-all text-xs font-semibold text-slate-900">{currentRoleInfo.label}</p>
                 <p className="mb-3 text-xs text-amber-700">Role: {currentRoleInfo.badge}{rolePreview?' · Mode uji':''}</p>
+                {accountSecurity&&<Link href="/account/security" onClick={e=>e.currentTarget.closest('details')?.removeAttribute('open')} className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Keamanan akun</Link>}
                 <Link href="/login"  className="block rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Halaman login RTICORE</Link>
                 <LogoutButton className="mt-1 flex min-h-11 items-center gap-2 rounded-lg bg-rose-50 px-3 py-2 font-semibold text-rose-800 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-rose-500" label="Keluar / Logout"/>
               </div>

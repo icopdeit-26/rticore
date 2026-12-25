@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { AppShell } from '@/components/layout/AppShell';
+import { recoveryEnabled } from '@/lib/iam-recovery';
 
 // Read deployment runtime at request time; do not bake a permissive shell into static HTML.
 export const dynamic='force-dynamic';
@@ -18,7 +19,7 @@ export default function RootLayout({
   return (
     <html lang="id">
       <body className="antialiased font-sans">
-        <AppShell nativeBusiness={process.env.RTICORE_RUNTIME==='hostinger'&&process.env.RTICORE_AUTH_MODE==='business'}>{children}</AppShell>
+        <AppShell nativeBusiness={process.env.RTICORE_RUNTIME==='hostinger'&&process.env.RTICORE_AUTH_MODE==='business'} accountSecurity={recoveryEnabled()}>{children}</AppShell>
       </body>
     </html>
   );

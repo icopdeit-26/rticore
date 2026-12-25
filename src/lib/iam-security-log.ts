@@ -8,7 +8,7 @@ import {iamKey} from './business-iam-crypto';
  * The subject is a keyed pseudonym: repeated attempts on one account correlate, while no
  * address, password, OTP, token or network identifier is written.
  */
-export type IamSecurityEvent='login_rejected'|'login_rate_limited'|'enroll_rejected'|'admin_step_up_rejected'|'admin_step_up_rate_limited';
+export type IamSecurityEvent='login_rejected'|'login_rate_limited'|'enroll_rejected'|'recovery_rejected'|'recovery_rate_limited'|'admin_step_up_rejected'|'admin_step_up_rate_limited';
 export const iamSubject=(identity:string,key=iamKey())=>createHmac('sha256',key).update('RTICORE-IAM-LOG-v1:'+identity).digest('hex').slice(0,16);
 const WINDOW_MS=60_000,MAX_SUBJECTS=500;
 const recent=new Map<string,{until:number;suppressed:number}>();
