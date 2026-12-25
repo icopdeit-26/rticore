@@ -14,6 +14,30 @@ export type ScopingDocumentResult = {
   truncated: boolean;
 };
 
+export class ZipLimitError extends Error {}
+type ByteStream={on(event:'data',cb:(chunk:Uint8Array)=>void):ByteStream;on(event:'error',cb:(e:Error)=>void):ByteStream;on(event:'end',cb:()=>void):ByteStream;resume():ByteStream;pause():ByteStream};
+
+/**
+ * Inflate one archive entry while counting the bytes actually produced.
+ * The size declared inside a ZIP is attacker-controlled and JSZip only compares it after the whole
+ * entry is in memory, so a small upload could expand to gigabytes before being rejected.
+ */
+export function readZipEntry(entry:object,maxBytes:number):Promise<Uint8Array>{
+ return new Promise((resolve,reject)=>{
+  const chunks:Uint8Array[]=[];let size=0,stopped=false;
+  const stream=(entry as unknown as {internalStream(type:'uint8array'):ByteStream}).internalStream('uint8array');
+  stream.on('data',chunk=>{
+   if(stopped)return;
+   size+=chunk.length;
+   if(size>maxBytes){stopped=true;chunks.length=0;stream.pause();reject(new ZipLimitError('ZIP_ENTRY_TOO_LARGE'));return;}
+   chunks.push(chunk);
+  }).on('error',e=>{if(!stopped){stopped=true;reject(e);}}).on('end',()=>{
+   if(stopped)return;stopped=true;
+   const out=new Uint8Array(size);let offset=0;for(const chunk of chunks){out.set(chunk,offset);offset+=chunk.length;}resolve(out);
+  }).resume();
+ });
+}
+
 /** Deliberately no document persistence. All parsing happens in a single request. */
 export async function extractScopingDocument(file: File): Promise<ScopingDocumentResult> {
   const filename = file.name.toLowerCase();
@@ -56,8 +80,11 @@ export async function extractScopingDocument(file: File): Promise<ScopingDocumen
     if (declaredSize !== undefined && declaredSize > MAX_DOCX_XML_BYTES) {
       throw new Error('Isi DOCX terlalu besar untuk diproses.');
     }
-    const xml = await entry.async('string');
-    if (xml.length > MAX_DOCX_XML_BYTES) throw new Error('Isi DOCX terlalu besar untuk diproses.');
+    // The declared size above is only a fast path; the real limit counts inflated bytes.
+    const inflated = await readZipEntry(entry, MAX_DOCX_XML_BYTES).catch((error: unknown) => {
+      throw new Error(error instanceof ZipLimitError ? 'Isi DOCX terlalu besar untuk diproses.' : 'File DOCX rusak atau tidak dapat dibaca.');
+    });
+    const xml = new TextDecoder('utf-8').decode(inflated);
     text = extractWordXmlText(xml);
   } else {
     format = 'TXT';

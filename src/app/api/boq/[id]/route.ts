@@ -7,6 +7,7 @@ import { checkTransition } from '@/lib/boq-workflow';
 import { checkBoqLink } from '@/lib/sales-boq-link';
 import {atomicSales,transactionError} from '@/lib/sales-transactions';
 import type {D1Prepared} from '@/lib/boq-auth';
+import {isDatabaseError} from '@/lib/db-error';
 export const dynamic='force-dynamic';
 type Stored={id:string;tenant_id:string;status:string;version:number;quotation_number:string;line_items_json:string;cost_items_json:string;vat_rate:number;project_name:string;customer_name:string;service_type:string;opportunity_id:string|null;payment_terms:string;notes:string|null;created_by:string;updated_at:string;edit_seq:number};
 const answer=(x:unknown,s=200)=>NextResponse.json(x,{status:s,headers:privateHeaders});
@@ -68,5 +69,5 @@ export async function PATCH(req:Request,ctx:{params:Promise<{id:string}>}){
     .bind(crypto.randomUUID(),'defendit360',target,action.toUpperCase(),i.email,String(p.reason||'').slice(0,500)));
   await atomicSales(i.db,"EXISTS(SELECT 1 FROM rticore_boq WHERE id=? AND tenant_id=? AND edit_seq=? AND status=?) AND EXISTS(SELECT 1 FROM rticore_sales_opportunities WHERE id=? AND tenant_id=? AND stage=? AND data_json=?)",[id,'defendit360',row.edit_seq,row.status,owner!.id,'defendit360',owner!.stage,owner!.data_json],writes);
   return answer({success:true,id:target});
- }catch(e){if(/FLOW_CONFLICT|CHECK constraint/.test(String(e))){const t=transactionError(e);return err(t.message,t.status);}const message=e instanceof Error?e.message:'Gagal memproses perubahan';return err(message,message.includes('UNIQUE constraint')?409:message.includes('Segregation of Duties')?403:message.includes('Approval Matrix')||message.includes('tidak boleh')||message.includes('Approver')||message.includes('diizinkan')?403:400);}
+ }catch(e){if(isDatabaseError(e)){const t=transactionError(e);return err(t.message,t.status);}if(e instanceof SyntaxError)return err('JSON tidak valid');const message=e instanceof Error?e.message:'Gagal memproses perubahan';return err(message,message.includes('Segregation of Duties')?403:message.includes('Approval Matrix')||message.includes('tidak boleh')||message.includes('Approver')||message.includes('diizinkan')?403:400);}
 }

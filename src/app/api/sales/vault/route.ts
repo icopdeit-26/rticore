@@ -2,6 +2,7 @@ import {mutationRequestOriginAllowed} from '@/lib/native-session';
 import {authorizeBoQ,privateHeaders} from '@/lib/boq-auth';
 import {TENANT,safeID} from '@/lib/sales-workflow';
 import {canReadDeal} from '@/lib/sales-access';
+import {isDatabaseConflict} from '@/lib/db-error';
 import {atomicSales,dealGuard,salesAudit,type FlowDeal} from '@/lib/sales-transactions';
 import {VAULT_MAX_BYTES,VAULT_KINDS,documentHash,sealDocument,openDocument,inspectDocument,vaultReference,vaultError,type VaultDoc,type VaultKind} from '@/lib/document-vault';
 export const dynamic='force-dynamic';
@@ -43,7 +44,7 @@ export async function POST(req:Request){
    salesAudit(db,id,'DOCUMENT_UPLOADED',email,kind+' / '+doc.id)
   ]);
   return res({success:true,id:doc.id,reference:vaultReference(doc.id),sha256:doc.sha256,file_name:name,byte_length:bytes.length},201);
- }catch(e){if(String(e).includes('TOO_LARGE'))return deny('File maksimum 8 MB',413);if(/CHECK constraint|FLOW_CONFLICT/.test(String(e)))return deny('Paket berubah. Muat ulang sebelum upload.',409);const v=vaultError(e);return deny(v.message,v.status);}
+ }catch(e){if(String(e).includes('TOO_LARGE'))return deny('File maksimum 8 MB',413);if(isDatabaseConflict(e))return deny('Paket berubah. Muat ulang sebelum upload.',409);const v=vaultError(e);return deny(v.message,v.status);}
 }
 export async function GET(req:Request){
  const a=await authorizeBoQ(req);if(!a.ok)return a.response;

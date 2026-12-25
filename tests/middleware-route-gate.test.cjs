@@ -16,14 +16,14 @@ const sandboxModule = { exports: {} };
 const runtimeEnv={};
 const nextServer = {
   NextResponse: {
-    next: () => ({ status: 200, allowed: true }),
+    next: (init) => ({ status: 200, allowed: true, requestHeaders: init?.request?.headers, headers: new Headers() }),
     redirect: (url,status)=>({status,location:url.pathname,headers:new Map()}),
     json: (body, options) => ({ status: options.status, body, headers: options.headers })
   }
 };
 vm.runInNewContext(js, {
   exports: sandboxModule.exports,
-  process:{env:runtimeEnv},URL,
+  process:{env:runtimeEnv},URL,Headers,crypto:globalThis.crypto,btoa,
   require: name => {
     assert.equal(name, 'next/server');
     return nextServer;
@@ -75,7 +75,7 @@ test('each newly enabled route still calls real server-side Access authorization
 
 test('native root redirects missing, malformed and duplicate cookie before streaming, never treats shape as authentication',()=>{
  Object.assign(runtimeEnv,{RTICORE_RUNTIME:'hostinger',RTICORE_AUTH_MODE:'business'});
- const req=cookie=>({nextUrl:{pathname:'/'},url:'https://rticore.example/',headers:{get:()=>cookie}});
+ const req=cookie=>({nextUrl:{pathname:'/'},url:'https://rticore.example/',headers:new Headers(cookie?{cookie}:{})});
  try{
   for(const cookie of [null,'__Host-rticore_session=forged','__Host-rticore_session='+'a'.repeat(43)+'; __Host-rticore_session='+'b'.repeat(43)]){
    const result=middleware(req(cookie));assert.equal(result.status,307);assert.equal(result.location,'/login');assert.equal(result.headers.get('Cache-Control'),'no-store');
@@ -104,4 +104,26 @@ test('feature governance route is exact, native-only and independently authentic
  assert.match(api,/role==='approver'/);
  assert.match(api,/lower\(requested_by\)<>\?/);
  assert.match(api,/activation:false/);
+});
+
+test('documents get a fresh nonce policy that a client header cannot choose; APIs keep the static baseline',()=>{
+ const {pageContentSecurityPolicy,config}=sandboxModule.exports;
+ const request=(pathname,headers={})=>({nextUrl:{pathname},url:'https://rticore.example'+pathname,headers:new Headers(headers)});
+ const first=middleware(request('/sales/pipeline',{'content-security-policy':"script-src 'nonce-attacker'",'content-security-policy-report-only':"script-src 'nonce-attacker'"}));
+ const second=middleware(request('/login'));
+ const policy=first.headers.get('content-security-policy'),nonce=/'nonce-([A-Za-z0-9+/]{24})'/.exec(policy)[1];
+ assert.equal(first.requestHeaders.get('content-security-policy'),policy,'Next.js must read the same nonce');
+ assert.equal(first.requestHeaders.get('content-security-policy-report-only'),null);
+ assert.ok(!policy.includes('attacker'));assert.ok(!second.headers.get('content-security-policy').includes(nonce));
+ const script=/script-src ([^;]+)/.exec(policy)[1];
+ assert.ok(!/unsafe-inline|unsafe-eval|https?:|\*/.test(script));
+ for(const d of ["default-src 'self'","script-src-attr 'none'","connect-src 'self'","form-action 'self'","frame-ancestors 'none'","object-src 'none'","base-uri 'self'"])assert.ok(policy.includes(d),d);
+ assert.ok(!policy.includes('upgrade-insecure-requests'));
+ assert.ok(pageContentSecurityPolicy('n',{RTICORE_RUNTIME:'hostinger'}).includes('upgrade-insecure-requests'));
+ assert.equal(middleware(request('/api/boq')).headers.get('content-security-policy'),null);
+ assert.equal(middleware(request('/apiary')).headers.get('content-security-policy')!==null,true);
+ runtimeEnv.RTICORE_CSP_MODE='report-only';
+ try{const r=middleware(request('/login'));assert.equal(r.headers.get('content-security-policy'),null);assert.match(r.headers.get('content-security-policy-report-only'),/nonce-/);}
+ finally{delete runtimeEnv.RTICORE_CSP_MODE;}
+ const page=config.matcher.find(m=>typeof m==='object');assert.ok(page.missing.some(m=>m.key==='next-router-prefetch'));
 });
