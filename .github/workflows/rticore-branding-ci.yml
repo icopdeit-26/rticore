@@ -14,6 +14,8 @@ on:
       - 'tests/rticore-branding.test.cjs'
       - 'tests/enterprise-command-palette.test.cjs'
       - 'package.json'
+permissions:
+  contents: read
 jobs:
   brand-consistency:
     runs-on: ubuntu-24.04
