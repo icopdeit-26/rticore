@@ -22,7 +22,7 @@ const control=new pg.Client({...config,database:'cams_docking_ci'});
 const sha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const manifest=nativeMigrationManifest();
-assert.equal(manifest.length,44,'review manifest additions explicitly before adjusting acceptance');
+assert.equal(manifest.length,45,'review manifest additions explicitly before adjusting acceptance');
 const sources=new Map(manifest.map(m=>[m.path,execFileSync('git',['show',sha+':'+m.path],{maxBuffer:16*1024*1024})]));
 for(const m of manifest){assert.equal(hash(sources.get(m.path)),m.sha256);assert.equal(hash(readFileSync(m.path)),m.sha256);}
 const target={branch:'br-ci-full-ledger',database,owner:'cams_ci',sourceSha:sha,verifySource:r=>r.source_sha===sha&&sources.has(r.path)&&hash(sources.get(r.path))===r.sha256};
@@ -43,7 +43,7 @@ try{
  await client.query(readFileSync('deployment/hostinger/native-migration-ledger-bootstrap.sql','utf8'));
  await client.query("INSERT INTO rticore_migration_control.target(singleton,branch_id,scope) VALUES(true,$1,'isolated_staging')",[target.branch]);
  const initial=await readLedger(client,target,manifest);
- assert.equal(initial.complete,false);assert.equal(initial.next,manifest[0].path);assert.equal(initial.missing.length,44);
+ assert.equal(initial.complete,false);assert.equal(initial.next,manifest[0].path);assert.equal(initial.missing.length,45);
  const apply=m=>applyReviewedMigration(client,{target,manifest,path:m.path,expectedSha:m.sha256,sourceSha:sha,bytes:sources.get(m.path)});
  await assert.rejects(apply(manifest[1]),/MIGRATION_OUT_OF_ORDER/);
  let beforeCutover;
@@ -74,5 +74,5 @@ try{
  mkdirSync('artifacts/wave09',{recursive:true});
  writeFileSync('artifacts/wave09/production-gap-cutover-evidence.json',JSON.stringify({...cutover,source_sha:sha,ordered_receipts:rows.length},null,2)+'\n');
  writeFileSync('artifacts/wave09/full-native-ledger-evidence.json',JSON.stringify({scope:'disposable_ci_actual_ordered_replay',source_sha:sha,expected:manifest.length,applied:rows.length,ordered_complete:final.complete,duplicate_replay:'already_recorded',finance_guard_present:true,production_applied:null,receipts:rows},null,2)+'\n');
- console.log('PASS: 44/44 actual ordered native migration receipts; disposable CI only');
+ console.log('PASS: 45/45 actual ordered native migration receipts; disposable CI only');
 }finally{if(client)await client.end();await control.end();}

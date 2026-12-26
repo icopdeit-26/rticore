@@ -372,6 +372,13 @@ export const FINANCE_ROLE_CATALOG: FinanceMenuSection[] = [
         ],
       },
       {
+        label: 'Trainer, Penugasan & Honor',
+        href: '/erp/trainers',
+        badge: 'Honor Associate Trainer',
+        functions: 'Pengajuan honor trainer dari penugasan yang sudah selesai dan pencatatan bukti pembayarannya.',
+        features: ['Nilai honor dihitung sistem dari hari mengajar dan honor per hari', 'Persetujuan oleh Approver, lalu catat tanggal transfer dan referensi bank'],
+      },
+      {
         label: 'Procurement & Accounts Payable',
         href: '/erp/procurement',
         badge: 'Budget, PR, PO Vendor & 3-Way Match AP',
