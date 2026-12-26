@@ -95,6 +95,7 @@ export const RTICORE_NAVIGATION: readonly RTICoreNavGroup[] = [
     item('Operations Center','/erp/operations-center',FINANCE),
     item('Treasury & Payments','/erp/treasury',['admin','finance','approver']),
     item('Human Resources & Workforce','/erp/hr',['admin','approver']),
+    item('Trainer, Penugasan & Honor','/erp/trainers',FINANCE),
     item('SIEM / EDR Integrations','/erp/security-integrations',['admin','presales','approver',...DEFENSE]),
     item('Procurement & Accounts Payable','/erp/procurement',['admin','presales','finance','approver']),
     item('Technical Project Registers','/erp/technical-registers',[...OFFENSE,...GOVERNANCE]),
