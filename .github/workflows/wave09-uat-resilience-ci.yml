@@ -35,7 +35,7 @@ jobs:
         run: node scripts/wave09-uat-evidence.mjs
       - name: Publish synthetic evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: wave09-uat-evidence
           path: |
@@ -71,7 +71,7 @@ jobs:
           done
           test "$ready" = 1
           node scripts/wave09-http-performance.mjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: wave09-loopback-performance
@@ -98,7 +98,7 @@ jobs:
           mkdir -p artifacts/wave09
           git rev-parse HEAD > artifacts/wave09/journey-source-sha.txt
           node --test --test-reporter=tap tests/sales-lifecycle-transactions.test.cjs tests/service-operations.test.cjs tests/rticore-erp-foundation.test.cjs tests/psa-timesheets.test.cjs | tee artifacts/wave09/journey-technical.tap
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: wave09-journey-technical
