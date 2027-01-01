@@ -115,7 +115,6 @@
     },
     "postcss-selector-parser": "7.1.8",
     "glob": "14.0.4",
-    "minimatch": "11.0.5",
     "@opennextjs/aws": {
       "@node-minify/core": {
         ".": "9.0.2",
